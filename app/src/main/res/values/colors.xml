@@ -11,5 +11,7 @@
     <color name="text_muted">#8C8C8C</color>
     <color name="signal">#FF5A4F</color>
     <color name="warning">#FFB627</color>
+    <color name="dot_half">#9E9E9E</color>
+    <color name="dot_shade">#5E5E5E</color>
     <color name="dot_off">#2B2B2B</color>
 </resources>

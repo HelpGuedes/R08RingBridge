@@ -29,6 +29,9 @@ final class RingConfigurator {
     static final int MODE_EBOOK = 4;
     private static final int SLEEP_MINUTES = 5;
     private static final int MAX_ATTEMPTS = 4;
+    /** How often a mode is sent again when the ring answers but reports another mode. */
+    private static final int MAX_RESENDS = 2;
+    private static final long RESEND_DELAY_MS = 1500;
     private static final long OVERALL_TIMEOUT_MS = 40000;
 
     private static final UUID UART_SERVICE = UUID.fromString("6e40fff0-b5a3-f393-e0a9-e50e24dcca9e");
@@ -40,6 +43,9 @@ final class RingConfigurator {
         void onRingLog(String message);
 
         void onRingMode(int appType);
+
+        /** The ring answered every time but stayed in another mode. */
+        void onRingModeRefused(int appType);
     }
 
     private final Context context;
@@ -52,10 +58,19 @@ final class RingConfigurator {
     private int next;            // index of the next packet to send
     private int targetMode = -1; // -1 = read only
     private int attempts;
+    private int resends;
     private boolean busy;
 
     private final Runnable timeout = new Runnable() {
         @Override public void run() { finish("ring didn't answer in time. Is it connected to the phone, not the e-reader?"); }
+    };
+
+    private final Runnable resend = new Runnable() {
+        @Override public void run() {
+            if (!busy || gatt == null) return; // the link dropped meanwhile: connect() carries on
+            next = 0;
+            sendNext();
+        }
     };
 
     RingConfigurator(Context context, Handler handler, Listener listener) {
@@ -113,6 +128,7 @@ final class RingConfigurator {
         busy = true;
         next = 0;
         attempts = 0;
+        resends = 0;
         log(what);
         handler.postDelayed(timeout, OVERALL_TIMEOUT_MS);
         connect(ring);
@@ -139,6 +155,8 @@ final class RingConfigurator {
         // After a drop the mode packet was most likely applied (the drop is how the ring applies it):
         // continue with the rest; the final read-back decides whether a full retry is needed.
         if (attempts > 1 && next == 0 && targetMode >= 0) next = 1;
+        // Everything was sent but the answer never came: ask again.
+        if (next >= queue.size()) next = queue.size() - 1;
         if (attempts > MAX_ATTEMPTS) {
             finish("gave up after " + MAX_ATTEMPTS + " connection attempts");
             return;
@@ -198,15 +216,27 @@ final class RingConfigurator {
             finish(null);
             log("ring is now in mode " + mode + " (" + modeName(mode) + ")"
                     + (mode == MODE_MUSIC ? ". Taps and slides go to the bridge" : ". The bridge is paused until Music mode"));
+        } else if (resends < MAX_RESENDS) {
+            resends++;
+            log("ring still reports mode " + mode + " (" + modeName(mode) + "), sending " + targetMode + " again ("
+                    + resends + " of " + MAX_RESENDS + ")");
+            // Wait first: the answer can arrive before Android confirms the write, and the ring may need
+            // a moment to apply the mode. Until then nothing is left to send.
+            next = queue.size();
+            handler.removeCallbacks(resend);
+            handler.postDelayed(resend, RESEND_DELAY_MS);
         } else {
-            log("ring reports mode " + mode + ", expected " + targetMode + ": sending again");
-            next = 0;
-            sendNext();
+            int refused = targetMode;
+            finish(null);
+            log("the ring stayed in " + modeName(mode) + " mode. The firmware on it doesn't accept "
+                    + modeName(refused));
+            listener.onRingModeRefused(refused);
         }
     }
 
     private void finish(String error) {
         handler.removeCallbacks(timeout);
+        handler.removeCallbacks(resend);
         if (error != null) log("ring mode: " + error);
         busy = false;
         closeGatt();

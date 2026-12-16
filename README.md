@@ -134,13 +134,15 @@ was added were signed with a random key: uninstall those once.)
 2. **Force-stop QRing** afterwards (or unbind the ring in QRing). Otherwise QRing reconnects to the
    ring and can change its mode. Turn off Bluetooth on other devices that use the ring (e.g. an
    e-reader).
-3. Android **Settings → Bluetooth → Pair new device → `R08_xxxx`**.
+3. In the bridge app, **Setup → Steps → Ring** searches for the ring: tap the ring to wake it, then pick
+   `R08_xxxx`. Pairing it in Android's **Settings → Bluetooth** works too. If it is paired but stays
+   disconnected, tap its name in Android's Bluetooth settings.
 
 ### 3. Set up the bridge app
 
 The app has three tabs: **Home** (dot display, ring touch mode, locked-phone switch), **Gestures** (what
 each gesture sends, timing) and **Setup** (steps, test keys, ring name, status, event log). The steps in
-**Setup** stay open until all four are done. The button under the dot display on **Home** always offers
+**Setup** stay open until all five are done. The button under the dot display on **Home** always offers
 the next thing to fix.
 
 1. Open **R08 Ring Bridge** → **Setup** → **Steps** → **Bluetooth permission**.
@@ -195,6 +197,10 @@ The app sends the same commands QRing uses over the ring's command channel: `3B 
 its Bluetooth link to apply a new mode, so the app reconnects, finishes, and then **reads the mode
 back** (`3B 01 00`). The panel shows the result, and the event log shows each step (`ring: …`).
 **Check mode** only reads the current mode.
+
+If the ring answers but keeps reporting another mode, the app tries twice more and then says that the
+ring's firmware doesn't accept the mode. That is the case with custom firmware that is fixed to Music:
+such a ring can't be switched to E-book by any app, QRing included.
 
 ## Using it with the phone locked
 

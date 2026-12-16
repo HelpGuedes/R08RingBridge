@@ -55,13 +55,18 @@ public class MainActivity extends Activity {
     };
 
     private static final String[] STATUS_LABELS = {
-            "Bluetooth permission", "Ring service (Accessibility)", "Background service", "Locked-phone mode",
+            "Bluetooth permission", "Paired ring", "Ring service (Accessibility)", "Background service", "Locked-phone mode",
             "Ring touch mode", "Glasses link", "Ready to send", "Last ring key", "Last gesture",
             "Last gap, tap to slide", "Last gap, slide to tap"
     };
 
     private static final int[] RING_MODES = {RingConfigurator.MODE_MUSIC, RingConfigurator.MODE_EBOOK};
     private static final int MEDIA_HINT_ID = 1000;
+    private static final int SEARCH_AFTER_PERMISSION = 2;
+    private static final String[] BLUETOOTH_PERMISSIONS = {
+            Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE,
+            Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS
+    };
 
     private static final String[] TABS = {"Home", "Gestures", "Setup"};
     private static final int HOME = 0;
@@ -97,10 +102,18 @@ public class MainActivity extends Activity {
     private Fold mediaFold;
 
     private Fold setup;
-    private final TextView[] stepMarks = new TextView[4];
-    private final ImageView[] stepChecks = new ImageView[4];
-    private final View[] stepRows = new View[4];
-    private final String[] stepTitles = new String[4];
+    private static final int STEPS = 5;
+    private final TextView[] stepMarks = new TextView[STEPS];
+    private final ImageView[] stepChecks = new ImageView[STEPS];
+    private final View[] stepRows = new View[STEPS];
+    private final String[] stepTitles = new String[STEPS];
+
+    private String pairedRing; // read once per refresh
+    private LinearLayout pairBox;
+    private LinearLayout pairList;
+    private TextView pairText;
+    private Button pairSearch;
+    private String pairShown = "";
     private Boolean setupWasComplete;
 
     private Fold timing;
@@ -189,6 +202,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         for (Runnable save : saveFields) save.run();
+        if (!isChangingConfigurations()) core.pairing.stopSearch();
         getSystemService(InputManager.class).unregisterInputDeviceListener(inputDevices);
         super.onPause();
     }
@@ -280,16 +294,25 @@ public class MainActivity extends Activity {
             word = "SETUP";
             head("Bluetooth permission is missing", "The bridge can't reach the ring or the glasses without it",
                     "Grant permission", v -> requestBluetooth());
+        } else if (!bluetoothOn()) {
+            word = "BT OFF";
+            head("Bluetooth is off", "The bridge needs it for the ring and the glasses",
+                    "Open Bluetooth settings", v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
+        } else if (pairedRing == null) {
+            word = "NO RING";
+            head("No ring is paired", "Find the ring and pair it with this phone",
+                    "Search for the ring", v -> {
+                        showTab(SETUP);
+                        setup.setOpen(true, false);
+                        scrolls[SETUP].scrollTo(0, 0);
+                        searchRing();
+                    });
         } else if (!core.accessibilityConnected) {
             word = "SETUP";
             head(accessibilityEnabled() ? "The ring service isn't running" : "The ring service is off",
                     accessibilityEnabled() ? "It starts by itself. If this stays, turn it off and on in Accessibility"
                             : "Turn on R08 Ring Bridge in Accessibility so it can read the ring",
                     "Open Accessibility settings", v -> openAccessibility());
-        } else if (!bluetoothOn()) {
-            word = "BT OFF";
-            head("Bluetooth is off", "The bridge needs it for the ring and the glasses",
-                    "Open Bluetooth settings", v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         } else if (!bridge) {
             word = "STOPPED";
             head("The bridge is stopped", "Start it to connect to the glasses",
@@ -317,9 +340,9 @@ public class MainActivity extends Activity {
             head("Ring controls the glasses", lastGestureText(), null, null);
         }
 
-        int ringLink = !core.accessibilityConnected || !ring || core.ringInOtherMode() ? DotDisplay.BROKEN
+        int ringLink = pairedRing == null || !core.accessibilityConnected || !ring || core.ringInOtherMode() ? DotDisplay.BROKEN
                 : core.ringConfigBusy() ? DotDisplay.UNKNOWN : DotDisplay.LIVE;
-        String ringText = !ring ? "Not connected" : core.ringConfigBusy() ? "Working"
+        String ringText = pairedRing == null ? "Not paired" : !ring ? "Not connected" : core.ringConfigBusy() ? "Working"
                 : core.ringMode >= 0 && (core.ringInOtherMode() || core.ringMode == RingConfigurator.MODE_MUSIC)
                 ? RingConfigurator.modeName(core.ringMode) : "Connected";
         display.set(ringLink, ringText, bridge ? "Bridge on" : "Bridge off",
@@ -401,6 +424,7 @@ public class MainActivity extends Activity {
     private void refreshDetails() {
         String[] v = {
                 hasBluetooth() ? "Granted" : "Missing",
+                pairedRing == null ? "None" : pairedRing,
                 core.accessibilityConnected ? "On" : "Off",
                 core.serviceRunning ? "Running" : "Not running",
                 sentence(core.lockedModeState()),
@@ -478,11 +502,16 @@ public class MainActivity extends Activity {
 
     private void refreshRingMode() {
         boolean busy = core.ringConfigBusy();
+        if (core.refusedMode >= 0) {
+            if (chosenMode == core.refusedMode) chosenMode = -1; // back to the mode the ring is really in
+            core.refusedMode = -1;
+        }
         int mode = shownMode();
         setText(modeField, modeLabel(mode));
         setText(modeHelp, mode == RingConfigurator.MODE_EBOOK
                 ? "Slides turn pages on the e-reader. The glasses get nothing until you switch back to Music. "
-                + "If the e-reader can't connect to the ring, turn this phone's Bluetooth off."
+                + "If the e-reader can't connect to the ring, turn this phone's Bluetooth off. Some custom ring firmware "
+                + "only allows Music."
                 : "Taps and slides control the glasses. Coming back from the e-reader, turn its Bluetooth off "
                 + "before you switch.");
         setText(modeSwitch, busy ? "Working" : "Switch ring");
@@ -661,12 +690,14 @@ public class MainActivity extends Activity {
     private void buildSetup() {
         setup = new Fold(this, "Steps", false);
         step(0, "Bluetooth permission", "Lets the bridge reach the ring and the glasses", v -> requestBluetooth());
-        step(1, "Ring service", "Turn on R08 Ring Bridge in Accessibility", v -> openAccessibility());
-        step(2, "Bridge", "Tap to start or restart it", v -> startBridge());
-        step(3, "Battery", "Set R08 Ring Bridge to Unrestricted, so it keeps working while locked",
+        step(1, "Ring", "Search for it and pair it with this phone", v -> togglePairing());
+        buildPairing();
+        step(2, "Ring service", "Turn on R08 Ring Bridge in Accessibility", v -> openAccessibility());
+        step(3, "Bridge", "Tap to start or restart it", v -> startBridge());
+        step(4, "Battery", "Set R08 Ring Bridge to Unrestricted, so it keeps working while locked",
                 v -> startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
-        setup.body.addView(Ui.text(this, "Pair the ring with this phone in Android's Bluetooth settings. Then, in "
-                + "MemoMind, open Memo Lab, Third-party devices, remove the ring if it's there and pair this phone.",
+        setup.body.addView(Ui.text(this, "Then connect the glasses: in MemoMind, open Memo Lab, Third-party devices, "
+                + "remove the ring if it's there and pair this phone.",
                 Ui.SMALL, R.color.text_secondary), Ui.below(this, 8));
         card(SETUP, setup);
     }
@@ -692,9 +723,78 @@ public class MainActivity extends Activity {
         setup.body.addView(row);
     }
 
+    // ------------------------------------------------------------------ pairing the ring
+
+    private void buildPairing() {
+        pairBox = Ui.column(this);
+        pairBox.setPadding(dp(36), 0, 0, dp(12));
+        pairText = Ui.text(this, "", Ui.SMALL, R.color.text_primary);
+        pairText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        pairBox.addView(pairText, Ui.below(this, 4));
+        pairList = Ui.column(this);
+        pairBox.addView(pairList, Ui.below(this, 4));
+        pairSearch = Ui.button(this, "Search", false, v -> {
+            if (core.pairing.isSearching()) core.pairing.stopSearch();
+            else searchRing();
+        });
+        pairBox.addView(pairSearch, Ui.below(this, 8));
+        pairBox.addView(Ui.button(this, "Bluetooth settings", false,
+                v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))), Ui.below(this, 8));
+        pairBox.setVisibility(View.GONE);
+        setup.body.addView(pairBox);
+    }
+
+    private void togglePairing() {
+        if (pairBox.getVisibility() == View.VISIBLE) {
+            core.pairing.stopSearch();
+            pairBox.setVisibility(View.GONE);
+        } else if (pairedRing == null) {
+            searchRing();
+        } else {
+            pairBox.setVisibility(View.VISIBLE); // already paired: offer the buttons, don't search unasked
+        }
+    }
+
+    private void searchRing() {
+        pairBox.setVisibility(View.VISIBLE);
+        if (!hasBluetooth() || !core.pairing.hasPermission()) {
+            requestPermissions(BLUETOOTH_PERMISSIONS, SEARCH_AFTER_PERMISSION);
+            return;
+        }
+        core.pairing.search();
+        refresh();
+    }
+
+    private void refreshPairing() {
+        boolean searching = core.pairing.isSearching();
+        setText(pairSearch, searching ? "Stop" : "Search");
+        List<RingPairing.Found> found = core.pairing.found();
+        setText(pairText, searching ? (found.isEmpty() ? "Searching. Tap the ring to wake it" : "Pick the ring below")
+                : !core.pairing.message().isEmpty() ? core.pairing.message()
+                : pairedRing != null ? pairedRing + " is paired" + (ringConnected() ? " and connected" : ", not connected")
+                : "No ring is paired");
+        StringBuilder key = new StringBuilder();
+        for (RingPairing.Found f : found) key.append(f.device.getAddress()).append('|');
+        if (key.toString().equals(pairShown)) return; // rebuild only when the list changed
+        pairShown = key.toString();
+        pairList.removeAllViews();
+        for (RingPairing.Found f : found) {
+            LinearLayout row = Ui.row(this);
+            row.setMinimumHeight(dp(48));
+            row.setBackgroundResource(R.drawable.row);
+            TextView name = Ui.mono(this, f.name, Ui.BODY, f.ring ? R.color.text_primary : R.color.text_secondary);
+            row.addView(name, Ui.share(this, 0));
+            TextView pair = Ui.mono(this, "Pair", Ui.SMALL, f.ring ? R.color.signal : R.color.text_muted);
+            row.addView(pair);
+            row.setOnClickListener(v -> core.pairing.pair(f.device));
+            pairList.addView(row);
+        }
+    }
+
     private boolean[] stepsDone() {
         return new boolean[]{
                 hasBluetooth(),
+                pairedRing != null,
                 core.accessibilityConnected,
                 bridgeRunning(),
                 batteryUnrestricted()
@@ -720,7 +820,7 @@ public class MainActivity extends Activity {
      * user is looking at the screen.
      */
     private void foldSetup() {
-        boolean complete = hasBluetooth() && accessibilityEnabled() && batteryUnrestricted();
+        boolean complete = hasBluetooth() && pairedRing != null && accessibilityEnabled() && batteryUnrestricted();
         if (setupWasComplete != null && setupWasComplete == complete) return;
         setupWasComplete = complete;
         setup.setOpen(!complete, false);
@@ -844,10 +944,12 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ refresh
 
     private void refresh() {
+        pairedRing = core.pairing.pairedRing();
         refreshHeader();
         refreshDetails();
         refreshRingMode();
         refreshSetup();
+        refreshPairing();
         refreshTiming();
         // Leave the log alone while text in it is selected, or the selection would be lost.
         if (!eventLog.hasSelection()) setText(eventLog, core.eventLog());
@@ -880,8 +982,7 @@ public class MainActivity extends Activity {
     }
 
     private void requestBluetooth() {
-        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT,
-                Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.POST_NOTIFICATIONS}, 1);
+        requestPermissions(BLUETOOTH_PERMISSIONS, 1);
     }
 
     @Override
@@ -890,6 +991,7 @@ public class MainActivity extends Activity {
         if (hasBluetooth()) {
             core.startHid();
             BridgeService.start(this);
+            if (requestCode == SEARCH_AFTER_PERMISSION) core.pairing.search();
         }
         refresh();
     }

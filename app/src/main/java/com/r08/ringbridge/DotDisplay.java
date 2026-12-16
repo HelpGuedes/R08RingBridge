@@ -1,5 +1,7 @@
 package com.r08.ringbridge;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -12,28 +14,30 @@ import java.util.Arrays;
 /**
  * The dot display on the Home tab. Top: ring, phone and glasses with the links between them. Bottom: one
  * word for the state, replaced for two seconds by the gesture just made. The red dot is the signal: it
- * runs from the ring to the glasses with each gesture and rests there while everything is connected.
+ * sits on the ring and runs along the links to the glasses with each gesture that was sent.
  */
 final class DotDisplay extends View {
     static final int UNKNOWN = 0;
     static final int LIVE = 1;
     static final int BROKEN = 2;
 
-    private static final int COLS = 55;
-    private static final int ROWS = 27;
-    private static final int TOP = 3;      // first row of the ring and phone
-    private static final int MIDDLE = 8;   // row of the links
-    private static final int WORD = 17;    // first row of the word
-    private static final int[] LINK_A = {16, 18, 20};
-    private static final int[] LINK_B = {33, 35, 37};
+    private static final int COLS = 73;
+    private static final int ROWS = 30;
+    private static final int TOP = 4;      // first row of the ring and phone
+    private static final int MIDDLE = 9;   // row of the links
+    private static final int WORD = 19;    // first row of the word
+    private static final int[] LINK_A = {20, 22, 24, 26, 28};
+    private static final int[] LINK_B = {42, 44, 46, 48, 50};
 
     private static final byte OFF = 0;
     private static final byte ON = 1;
     private static final byte SIGNAL = 2;
     private static final byte WARN = 3;
+    private static final byte HALF = 4;
+    private static final byte SHADE = 5;
 
     private final byte[][] grid = new byte[ROWS][COLS];
-    private final Paint[] paints = new Paint[4];
+    private final Paint[] paints = new Paint[6];
     private final Runnable endGesture = () -> {
         gesture = "";
         invalidate();
@@ -44,11 +48,12 @@ final class DotDisplay extends View {
     private String word = "";
     private String gesture = "";
     private ValueAnimator run;
-    private int runAt = -1; // 0-5: which link dot the signal is on
+    private int runAt = -1; // which link dot the signal is on, -1 = on the ring
 
     DotDisplay(Context c) {
         super(c);
-        int[] colors = {R.color.dot_off, R.color.text_primary, R.color.signal, R.color.warning};
+        int[] colors = {R.color.dot_off, R.color.text_primary, R.color.signal, R.color.warning,
+                R.color.dot_half, R.color.dot_shade};
         for (int i = 0; i < colors.length; i++) {
             paints[i] = new Paint(Paint.ANTI_ALIAS_FLAG);
             paints[i].setColor(c.getColor(colors[i]));
@@ -74,13 +79,20 @@ final class DotDisplay extends View {
         postDelayed(endGesture, 2000);
         if (run != null) run.cancel();
         runAt = -1;
-        if (sent) {
-            run = ValueAnimator.ofInt(0, LINK_A.length + LINK_B.length - 1);
-            run.setDuration(480);
+        if (sent && isShown()) {
+            int dots = LINK_A.length + LINK_B.length;
+            run = ValueAnimator.ofInt(0, dots);
+            run.setDuration(600);
             run.setInterpolator(new LinearInterpolator());
             run.addUpdateListener(a -> {
-                runAt = (int) a.getAnimatedValue();
+                runAt = Math.min((int) a.getAnimatedValue(), dots - 1);
                 invalidate();
+            });
+            run.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) {
+                    runAt = -1;
+                    invalidate();
+                }
             });
             run.start();
         }
@@ -103,14 +115,13 @@ final class DotDisplay extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         for (byte[] row : grid) Arrays.fill(row, OFF);
-        ring(7, MIDDLE, 5.1f);
-        stamp(Dots.PHONE, 24, TOP, ON);
-        stamp(Dots.GLASSES, 40, MIDDLE - 2, ON);
+        ring(5, TOP);
+        stamp(Dots.PHONE, 33, TOP, ON);
+        stamp(Dots.GLASSES, 53, MIDDLE - 2, ON);
         link(LINK_A, ringLink);
         link(LINK_B, glassesLink);
-        if (ringLink == LIVE && glassesLink == LIVE) {
-            int at = runAt < 0 ? LINK_A.length + LINK_B.length - 1 : runAt;
-            grid[MIDDLE][at < LINK_A.length ? LINK_A[at] : LINK_B[at - LINK_A.length]] = SIGNAL;
+        if (runAt >= 0) {
+            grid[MIDDLE][runAt < LINK_A.length ? LINK_A[runAt] : LINK_B[runAt - LINK_A.length]] = SIGNAL;
         }
         if (gesture.isEmpty()) {
             word();
@@ -128,10 +139,13 @@ final class DotDisplay extends View {
         }
     }
 
-    private void ring(int cx, int cy, float radius) {
-        for (int r = cy - 6; r <= cy + 6; r++) {
-            for (int c = cx - 6; c <= cx + 6; c++) {
-                if (Math.abs(Math.hypot(c - cx, r - cy) - radius) < 0.55) grid[r][c] = ON;
+    private void ring(int col, int row) {
+        for (int r = 0; r < Dots.RING.length; r++) {
+            for (int c = 0; c < Dots.RING[r].length(); c++) {
+                char level = Dots.RING[r].charAt(c);
+                if (level == ' ') continue;
+                grid[row + r][col + c] = level == 'R' ? (runAt < 0 ? SIGNAL : ON)
+                        : level == '3' ? ON : level == '2' ? HALF : SHADE;
             }
         }
     }
@@ -142,7 +156,7 @@ final class DotDisplay extends View {
             for (int c : cols) grid[MIDDLE][c] = ON;
             return;
         }
-        int c = cols[1]; // broken: an amber cross where the link should be
+        int c = cols[cols.length / 2]; // broken: an amber cross where the link should be
         grid[MIDDLE][c] = WARN;
         grid[MIDDLE - 1][c - 1] = WARN;
         grid[MIDDLE - 1][c + 1] = WARN;

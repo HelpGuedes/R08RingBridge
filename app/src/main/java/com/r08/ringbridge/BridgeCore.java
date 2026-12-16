@@ -33,7 +33,9 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final MediaKeyCatcher mediaKeys;
     private final RingConfigurator ringConfig;
+    final RingPairing pairing;
     volatile int ringMode = -1; // last touch mode read from the ring, -1 = unknown
+    volatile int refusedMode = -1; // mode the ring just refused, until the UI has shown it
     volatile String ringMessage = ""; // last step or result of a ring mode change, for the UI
     private final PowerManager.WakeLock wakeLock;
 
@@ -53,6 +55,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         recognizer = new GestureRecognizer(handler, this, this);
         mediaKeys = new MediaKeyCatcher(app, this, handler);
         ringConfig = new RingConfigurator(app, handler, this);
+        pairing = new RingPairing(app, handler, this);
         PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "RingBridge:gesture");
         wakeLock.setReferenceCounted(false);
@@ -130,6 +133,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         String name = st == android.bluetooth.BluetoothDevice.BOND_BONDED ? "PAIRED"
                 : st == android.bluetooth.BluetoothDevice.BOND_BONDING ? "pairing..."
                 : (prev == android.bluetooth.BluetoothDevice.BOND_BONDING ? "PAIRING FAILED" : "unpaired");
+        if (d != null) pairing.onBond(d, st, prev);
         log("bond " + (d == null ? "?" : d.getAddress()) + ": " + name);
     }
 
@@ -279,6 +283,13 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         gesturesAtModeRead = gestureCount;
         notifyUi();
     }
+
+    @Override public void onRingModeRefused(int appType) {
+        refusedMode = appType;
+        notifyUi();
+    }
+
+    void onPairingChanged() { notifyUi(); }
 
     /** Event log shown in the app (newest first), for checking what happens while locked. */
     void log(String message) {

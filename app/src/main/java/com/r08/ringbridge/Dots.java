@@ -12,11 +12,20 @@ final class Dots {
     static final String[] TAB_GESTURES = {"     # ", "    ###", "     # ", "##   # ", "##   # ", "     # ", "     # "};
     static final String[] TAB_SETUP = {"  #    ", "#######", "  #    ", "       ", "    #  ", "#######", "    #  "};
 
+    /**
+     * The ring in 3D: a tilted band lit from the upper left. 3 = lit, 2 and 1 = half and deep shade,
+     * R = the red dot on the touch area. Worked out from a hollow cylinder, then fixed here.
+     */
+    static final String[] RING = {
+            "   33333   ", "  RR11123  ", " RR 111123 ", "333   1113 ", "333    1113", "3333   1113",
+            "3333    113", " 3223   123", " 221133 33 ", "  1111123  ", "   11111   "};
+
     static final String[] PHONE = {
             " ##### ", "#     #", "#     #", "#     #", "#     #", "#     #",
             "#     #", "#     #", "#     #", "#     #", " ##### "};
     static final String[] GLASSES = {
-            "#####   #####", "#   #####   #", "#   #   #   #", "#   #   #   #", " ###     ### "};
+            "######   ######", "#    #####    #", "#    #   #    #", "#    #   #    #", "#    #   #    #",
+            " ####     #### "};
 
     private static final String LETTERS = " -ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     /** Five columns per letter, lowest bit at the top. */

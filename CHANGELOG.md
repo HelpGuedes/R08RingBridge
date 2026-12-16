@@ -9,6 +9,34 @@ the fixed signing key was added).
 
 ---
 
+## Release 17: 3D ring, ring pairing, mode-switch fix
+
+```
+3D ring, ring pairing in setup, and no more mode-switch loop
+
+- Mode switch: when the ring answered but stayed in another mode, the app
+  sent the command again and again until its 40 s limit. It now waits,
+  tries twice more and then says that the ring's firmware doesn't accept
+  the mode; the dropdown goes back to the mode the ring is really in
+- Also fixed: an answer arriving before Android confirmed the write made
+  the retry skip the mode command, and a link lost while waiting for the
+  answer was never asked again
+- Setup has a new step before Accessibility: search for the ring and pair
+  it (new permission BLUETOOTH_SCAN, part of "Nearby devices"). Home
+  offers it when no ring is paired
+- Dot display: finer dots, and the ring is smaller and drawn in 3D with
+  half-lit dots. The red dot now sits on the ring and runs to the glasses
+  with each gesture that was sent
+
+No change to gestures, timing, saved settings or the HID layout:
+installs as an update, no re-pairing needed.
+```
+
+**Result:** not tested yet on the phone. The mode switch was tested on the PC against a simulated ring
+(Music-only firmware, normal firmware with link drop, answer before write confirmation).
+
+---
+
 ## Release 16: App icon and dot-matrix theme
 
 ```
@@ -33,7 +61,8 @@ No change to gestures, timing, saved settings or the HID layout:
 installs as an update, no re-pairing needed.
 ```
 
-**Result:** not tested yet. Compiles, and the screens were checked as rendered pictures on the PC, not on a phone.
+**Result:** installed and seen on the phone. Switching the ring to E-book looped: the ring kept reporting mode 1
+(fixed in release 17).
 
 ---
 
