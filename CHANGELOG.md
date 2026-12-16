@@ -9,6 +9,31 @@ the fixed signing key was added).
 
 ---
 
+## Release 14: Updates through Obtainium
+
+```
+Publish every build as a GitHub Release for Obtainium
+
+Obtainium follows GitHub Releases (not Actions artifacts, which have no
+stable link and need a login), so the workflow now publishes one.
+
+- Workflow "Build and release R08 Ring Bridge":
+  - builds the APK on every push to main, as before
+  - names it R08RingBridge-0.3.<run>.apk and publishes a GitHub Release
+    tagged v0.3.<run> (matches the app's versionName 0.3.<run>, which
+    Obtainium compares) with the commit message as release notes
+  - pushes that only change *.md files don't make a release
+  - contents: write permission; releases never run in parallel
+  - the APK is still kept as a build artifact (14 days)
+- README: install and update with Obtainium
+
+No app code change.
+```
+
+**Result:** not tested yet.
+
+---
+
 ## Release 13: New default gestures
 
 ```

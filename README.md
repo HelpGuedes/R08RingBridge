@@ -1,17 +1,8 @@
 # R08 Ring Bridge (Android)
-![An Amazing Cover Photo](./imgs/sh1t-c0ver.webp)
-Smartglasses without an additional interface aren't smart. A cheap wearable ring can fix this.
 
-This project tries to reduce the friction of these new wearable face screens and user interaction. The ring captures touch inputs and mimics the glasses' button commands.
+Use a YaWell/Colmi **R08** smart ring as a controller for **MemoMind One** glasses, with
+multi-tap gestures (double, triple, quadruple tap) that the glasses cannot recognize on their own.
 
-Hardware required:
-- YaWell/Colmi **R08** Smart Ring
-- **MemoMind One** Smart Glasses
-
-The smart ring acts as a controller for glasses, with multi-tap gestures (double, triple, quadruple tap) and scroll. At the date of writing this document KiwiWear is the only smart ring ready product for the MemoMind ecosystem. That device costs around $300, whereas this Colmi ring implementation delivers part of the same functionality for a tenth of the price at just $30.
-The caveat is that the ring can't connect directly to the glasses without custom firmware, so we use a phone as a Bluetooth bridge between devices.
-
-Project Diagram:
 ```mermaid
 flowchart LR
     R["R08 ring<br/>(Music touch mode)"]
@@ -29,6 +20,10 @@ flowchart LR
     R -. "phone locked" .-> S
     K -- "Bluetooth HID (HOGP)" --> M
 ```
+
+The ring only sends single events (one tap, one slide). The glasses map one input to one
+action and cannot count taps. This app counts them on the phone and sends the glasses a
+different keyboard key for each gesture.
 
 ## How it fits together
 
@@ -109,11 +104,25 @@ What this means:
 
 ## Setup
 
-### 1. Install the app
+### 1. Install the app (with Obtainium, recommended)
 
-Download the APK from this repository's **Actions** tab (latest successful run →
-artifact `R08-Ring-Bridge-debug-APK` → `app-debug.apk`), copy it to the phone and install it
-(allow "Install unknown apps"). Android 12 or newer.
+Every push to `main` builds the APK and publishes it as a **GitHub Release** (tag `v0.3.<build>`,
+asset `R08RingBridge-0.3.<build>.apk`, release notes = the commit message).
+[Obtainium](https://github.com/ImranR98/Obtainium) follows those releases, so new builds arrive on
+the phone as updates:
+
+1. Install Obtainium on the phone.
+2. **Private repository only:** create a GitHub fine-grained personal access token with read-only
+   access to this repository's *Contents*, and paste it in Obtainium → Settings → GitHub personal
+   access token. (Public repositories need no token.)
+3. Obtainium → **Add App** → paste this repository's URL → **Add**. Leave "Include prereleases" off.
+4. Install it from Obtainium (allow Obtainium to install apps when Android asks).
+
+After that, push → wait for the build (about 3-5 minutes, visible in the Actions tab) → Obtainium
+shows the update (pull down to check now, or let its periodic check find it) → **Update**.
+Commits that only change `*.md` files don't create a release.
+
+Without Obtainium: download the APK from the latest release on the repository's Releases page.
 
 **Updating:** builds are signed with the fixed key in `app/ringbridge-debug.keystore`, so a new
 APK installs over the old one as an update and keeps your settings. (Builds from before this key
@@ -274,6 +283,6 @@ Example: 2 taps (Enter) → double click, 4 taps (Pause/Resume, `00 04`) → lon
 
 ## Build from source
 
-- **GitHub:** pushing to `main` runs `.github/workflows/build-apk.yml` and uploads the APK as an
-  artifact.
+- **GitHub:** pushing to `main` runs `.github/workflows/build-apk.yml`, which builds the APK,
+  publishes it as a GitHub Release (for Obtainium) and keeps it as a build artifact for 14 days.
 - **Android Studio:** open the folder and Run. No external libraries.
