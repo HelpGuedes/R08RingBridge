@@ -9,6 +9,33 @@ the fixed signing key was added).
 
 ---
 
+## Release 18: Page turning for e-readers, E-ink look, 3D glasses
+
+```
+Page turning for e-readers, E-ink look, 3D glasses
+
+- "Use the ring for: Glasses / E-reader". On an e-reader the ring service
+  turns the pages itself with a swipe or a tap, and the bridge, the
+  background service and the locked-phone mode stay off. The ring stays
+  in Music mode, so it works with ring firmware that is fixed to Music
+- Its own gesture list (next page, previous page, tap the middle, back),
+  stored apart from the mapping for the glasses
+- E-ink look: white page, black lines, dots kept, shade shown by dot
+  size, no motion. Chosen by itself on a Boox, like the e-reader use
+- Glasses drawn in 3D dots, projected from the model of the MemoMind One
+  "Archive" frame; the e-reader has its own drawing
+- Runs on Android 10 and 11 too (was 12 and newer), for older readers
+- The ring service may now perform touches (needed to turn pages)
+
+For the glasses nothing changes: same gestures, timing, saved settings
+and HID layout. Installs as an update, no re-pairing needed.
+```
+
+**Result:** not tested yet on a device. Page turns, switching between the two uses and the bridge staying off were
+tested on the PC with a simulated Android 14; Android 10 and 11 were only checked by reading which calls are used.
+
+---
+
 ## Release 17: 3D ring, ring pairing, mode-switch fix
 
 ```

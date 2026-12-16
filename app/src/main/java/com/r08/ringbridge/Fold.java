@@ -75,7 +75,7 @@ final class Fold extends LinearLayout {
         body.animate().cancel();
         body.setVisibility(on ? VISIBLE : GONE);
         body.setAlpha(1f);
-        if (!animate) {
+        if (!animate || Ui.eink) {
             chevron.setRotation(on ? 180 : 0);
             return;
         }

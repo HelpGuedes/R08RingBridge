@@ -28,6 +28,10 @@ public class BridgeService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (BridgeCore.get(this).readerMode() && intent == null) { // restarted by Android after the switch
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Ring bridge",
                 NotificationManager.IMPORTANCE_LOW));

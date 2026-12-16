@@ -27,6 +27,13 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         return instance;
     }
 
+    /** Turns pages on this device; only the Accessibility service can do that. */
+    interface PageTurner {
+        boolean turn(PageAction action, boolean byTap);
+    }
+
+    private final Context app;
+    volatile PageTurner pageTurner;
     final SharedPreferences prefs;
     final HidPeripheral hid;
     private final GestureRecognizer recognizer;
@@ -50,6 +57,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     private Runnable uiListener;
 
     private BridgeCore(Context app) {
+        this.app = app;
         prefs = app.getSharedPreferences("ring_bridge", Context.MODE_PRIVATE);
         hid = new HidPeripheral(app, this, prefs);
         recognizer = new GestureRecognizer(handler, this, this);
@@ -113,6 +121,52 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         prefs.edit().putString("map_" + gesture, action.name()).apply();
     }
 
+    // ------------------------------------------------------------------ e-reader
+
+    /** True: the ring turns pages on this device. False: it controls the glasses through the bridge. */
+    boolean readerMode() { return prefs.getBoolean("reader_mode", Device.isEreader()); }
+
+    void setReaderMode(boolean on) {
+        if (on == readerMode()) return;
+        prefs.edit().putBoolean("reader_mode", on).apply();
+        recognizer.reset();
+        lastGesture = "-";
+        log(on ? "used for: e-reader (bridge off)" : "used for: glasses");
+        if (on) {
+            hid.stop();
+            app.stopService(new Intent(app, BridgeService.class));
+        } else if (Device.bluetoothAllowed(app)) {
+            startBridge();
+        }
+        refreshMediaKeys();
+        notifyUi();
+    }
+
+    boolean einkLook() { return prefs.getBoolean("eink", Device.isEreader()); }
+
+    void setEinkLook(boolean on) { prefs.edit().putBoolean("eink", on).apply(); }
+
+    /** Pages turn with a swipe, or with a tap near the edge of the screen. */
+    boolean turnByTap() { return prefs.getBoolean("page_by_tap", false); }
+
+    void setTurnByTap(boolean tap) { prefs.edit().putBoolean("page_by_tap", tap).apply(); }
+
+    PageAction pageActionFor(String gesture) {
+        return PageAction.parse(prefs.getString("read_" + gesture, null), PageAction.defaultFor(gesture));
+    }
+
+    void setPageAction(String gesture, PageAction action) {
+        prefs.edit().putString("read_" + gesture, action.name()).apply();
+    }
+
+    private void turnPage(PageAction action) {
+        if (action == PageAction.NONE) return;
+        PageTurner turner = pageTurner;
+        if (turner == null) log("page NOT turned: the ring service is off");
+        else log(turner.turn(action, turnByTap()) ? "sent to the screen: " + action.label
+                : "page NOT turned: Android refused the touch");
+    }
+
     int holdMs() { return prefs.getInt("hold_ms", 2100); }
 
     String ringFilter() { return prefs.getString("ring_filter", "R08"); }
@@ -138,7 +192,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     }
 
     void refreshMediaKeys() {
-        if (screenOffMode() && (accessibilityConnected || serviceRunning)) mediaKeys.enable();
+        if (!readerMode() && screenOffMode() && (accessibilityConnected || serviceRunning)) mediaKeys.enable();
         else mediaKeys.disable();
     }
 
@@ -165,7 +219,9 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
 
     long lastSlideToTapMs() { return recognizer.lastSlideToTapMs; }
 
-    @Override public boolean isMapped(String gesture) { return actionFor(gesture) != Action.NONE; }
+    @Override public boolean isMapped(String gesture) {
+        return readerMode() ? pageActionFor(gesture) != PageAction.NONE : actionFor(gesture) != Action.NONE;
+    }
 
     // ------------------------------------------------------------------ ring input
 
@@ -226,6 +282,15 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
 
     @Override
     public void onGesture(String gesture) {
+        if (readerMode()) {
+            PageAction p = pageActionFor(gesture);
+            lastGesture = gesture + " -> " + p.label;
+            gestureCount++;
+            log("gesture " + gesture + " -> " + p.label);
+            turnPage(p);
+            notifyUi();
+            return;
+        }
         Action a = actionFor(gesture);
         lastGesture = gesture + " -> " + a.label;
         gestureCount++;
@@ -239,7 +304,16 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         hid.sendKey(a.bit, a.held ? holdMs() : 90);
     }
 
-    void startHid() { hid.start(); }
+    /** The bridge is only for the glasses: on an e-reader it stays off. */
+    void startHid() {
+        if (!readerMode()) hid.start();
+    }
+
+    void startBridge() {
+        if (readerMode()) return;
+        startHid();
+        BridgeService.start(app);
+    }
 
     void resetRecognizer() { recognizer.reset(); }
 

@@ -20,8 +20,11 @@ final class GestureMark extends View {
     /** Red marks the gesture made last. */
     void setLast(boolean last) {
         int color = getContext().getColor(last ? R.color.signal : R.color.text_primary);
-        if (color == paint.getColor()) return;
+        Paint.Style style = last && Ui.eink ? Paint.Style.STROKE : Paint.Style.FILL; // e-ink: open dots
+        if (color == paint.getColor() && style == paint.getStyle()) return;
         paint.setColor(color);
+        paint.setStyle(style);
+        paint.setStrokeWidth(getResources().getDisplayMetrics().density);
         invalidate();
     }
 

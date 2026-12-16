@@ -1,6 +1,5 @@
 package com.r08.ringbridge;
 
-import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -9,7 +8,6 @@ import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.os.Handler;
 
 import java.util.ArrayList;
@@ -50,7 +48,7 @@ final class RingPairing {
     }
 
     boolean hasPermission() {
-        return context.checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED;
+        return Device.searchAllowed(context);
     }
 
     boolean isSearching() {
@@ -93,6 +91,11 @@ final class RingPairing {
         }
         found.clear();
         message = "";
+        if (!hasPermission()) { // older Android finds nothing without saying why
+            say(android.os.Build.VERSION.SDK_INT < 31 ? "The search needs the Location permission, with Location on"
+                    : "The search needs the Nearby devices permission");
+            return;
+        }
         final ScanCallback cb = new ScanCallback() {
             @Override public void onScanResult(int type, ScanResult result) {
                 handler.post(() -> add(result));
@@ -131,7 +134,7 @@ final class RingPairing {
         boolean ring = false;
         for (Found f : found.values()) ring |= f.ring;
         if (!ring && pairingAddress == null && pairedRing() == null) {
-            message = "No ring found. Tap it to wake it, and make sure no e-reader, PC or QRing is using it";
+            message = "No ring found. Tap it to wake it, and make sure no other device is using it";
         }
         core.onPairingChanged();
     }

@@ -21,6 +21,9 @@ final class Ui {
     /** Names, values and buttons are monospaced like a display; explanations stay in the normal typeface. */
     static final Typeface MONOSPACED = Typeface.MONOSPACE;
 
+    /** E-ink look: white page, black lines, no motion. Set when the screen is created. */
+    static boolean eink;
+
     private Ui() {
     }
 
@@ -79,7 +82,7 @@ final class Ui {
         b.setTextSize(14);
         b.setLetterSpacing(0);
         b.setTypeface(MONOSPACED);
-        b.setTextColor(c.getColor(primary ? R.color.page : R.color.text_primary));
+        b.setTextColor(c.getColor(primary ? R.color.on_primary : R.color.text_primary));
         b.setBackgroundResource(primary ? R.drawable.btn_primary : R.drawable.btn_secondary);
         b.setStateListAnimator(null);
         b.setMinHeight(dp(c, 48));

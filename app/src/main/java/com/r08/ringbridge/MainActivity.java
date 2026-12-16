@@ -1,12 +1,13 @@
 package com.r08.ringbridge;
 
-import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.BluetoothManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.hardware.input.InputManager;
 import android.os.Build;
@@ -42,9 +43,10 @@ import java.util.Locale;
 
 /**
  * The whole app screen: a view over BridgeCore and HidPeripheral, in three tabs.
- * Home: the dot display, the one thing to fix, ring touch mode, locked phone.
+ * Home: the dot display, the one thing to fix, glasses or e-reader, ring touch mode, locked phone, E-ink.
  * Gestures: what each gesture sends, and timing.
  * Setup: the setup steps, test keys, ring name, status details, event log.
+ * On an e-reader the parts that belong to the bridge and the glasses are left out.
  */
 public class MainActivity extends Activity {
 
@@ -63,10 +65,6 @@ public class MainActivity extends Activity {
     private static final int[] RING_MODES = {RingConfigurator.MODE_MUSIC, RingConfigurator.MODE_EBOOK};
     private static final int MEDIA_HINT_ID = 1000;
     private static final int SEARCH_AFTER_PERMISSION = 2;
-    private static final String[] BLUETOOTH_PERMISSIONS = {
-            Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_ADVERTISE,
-            Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.POST_NOTIFICATIONS
-    };
 
     private static final String[] TABS = {"Home", "Gestures", "Setup"};
     private static final int HOME = 0;
@@ -74,6 +72,7 @@ public class MainActivity extends Activity {
     private static final int SETUP = 2;
 
     private BridgeCore core;
+    private boolean reader; // what this screen was built for; changing it rebuilds the screen
     private final LinearLayout[] pages = new LinearLayout[3];
     private final ScrollView[] scrolls = new ScrollView[3];
     private final DotIcon[] tabIcons = new DotIcon[3];
@@ -88,6 +87,7 @@ public class MainActivity extends Activity {
     private int seenGestures;
 
     private Fold details;
+    private final View[] statusRows = new View[STATUS_LABELS.length];
     private final TextView[] statusValues = new TextView[STATUS_LABELS.length];
 
     private Fold ringFold;
@@ -130,10 +130,25 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ lifecycle
 
+    /** The look follows the app's own setting: the night resources are black, the others are for E-ink. */
+    @Override
+    protected void attachBaseContext(Context base) {
+        super.attachBaseContext(base);
+        Ui.eink = BridgeCore.get(base).einkLook();
+        Configuration look = new Configuration();
+        look.uiMode = (base.getResources().getConfiguration().uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
+                | (Ui.eink ? Configuration.UI_MODE_NIGHT_NO : Configuration.UI_MODE_NIGHT_YES);
+        applyOverrideConfiguration(look);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         core = BridgeCore.get(this);
+        reader = core.readerMode();
+        if (Build.VERSION.SDK_INT >= 31) {
+            getSplashScreen().setSplashScreenTheme(Ui.eink ? R.style.SplashEink : R.style.AppTheme);
+        }
         seenGestures = core.gestureCount;
 
         LinearLayout screen = Ui.column(this);
@@ -144,21 +159,30 @@ public class MainActivity extends Activity {
             pages[i].setFocusableInTouchMode(true); // keeps the keyboard closed until a field is tapped
             scrolls[i] = new ScrollView(this);
             scrolls[i].addView(pages[i]);
+            if (Ui.eink) scrolls[i].setOverScrollMode(View.OVER_SCROLL_NEVER);
             content.addView(scrolls[i]);
         }
         screen.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        if (Ui.eink) {
+            View line = new View(this);
+            line.setBackgroundColor(getColor(R.color.hairline));
+            screen.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        }
         screen.addView(buildTabs());
         setContentView(screen);
 
         buildHeader();
+        buildUseFor();
+        if (reader) buildPageTurn();
         buildRingMode();
-        buildLocked();
+        if (!reader) buildLocked();
+        buildEink();
         pageTitle(GESTURES, "Gestures");
         buildGestures();
         buildTiming();
         pageTitle(SETUP, "Setup");
         buildSetup();
-        buildTest();
+        if (!reader) buildTest();
         buildRingName();
         buildDetails();
         buildLog();
@@ -167,7 +191,7 @@ public class MainActivity extends Activity {
             chosenMode = state.getInt("mode", -1);
             details.setOpen(state.getBoolean("details"), false);
             ringFold.setOpen(state.getBoolean("ring"), false);
-            mediaFold.setOpen(state.getBoolean("media"), false);
+            if (mediaFold != null) mediaFold.setOpen(state.getBoolean("media"), false);
             timing.setOpen(state.getBoolean("timing"), false);
             ringName.setOpen(state.getBoolean("name"), false);
             tab = state.getInt("tab", HOME);
@@ -184,7 +208,7 @@ public class MainActivity extends Activity {
         out.putInt("mode", chosenMode);
         out.putBoolean("details", details.isOpen());
         out.putBoolean("ring", ringFold.isOpen());
-        out.putBoolean("media", mediaFold.isOpen());
+        if (mediaFold != null) out.putBoolean("media", mediaFold.isOpen());
         out.putBoolean("timing", timing.isOpen());
         out.putBoolean("name", ringName.isOpen());
         out.putInt("tab", tab);
@@ -223,7 +247,7 @@ public class MainActivity extends Activity {
             LinearLayout t = Ui.column(this);
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, dp(12), 0, dp(8));
-            t.setBackgroundResource(R.drawable.row);
+            t.setBackgroundResource(R.drawable.tab);
             tabIcons[i] = new DotIcon(this, icons[i], 3, R.color.text_muted);
             t.addView(tabIcons[i], new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -267,7 +291,7 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ home
 
     private void buildHeader() {
-        display = new DotDisplay(this);
+        display = new DotDisplay(this, reader);
         pages[HOME].addView(display, Ui.below(this, 0));
         headline = Ui.heading(this, "");
         headline.setTextSize(18);
@@ -285,22 +309,22 @@ public class MainActivity extends Activity {
     /** Headline, explanation and at most one button: the first thing in the chain that needs attention. */
     private void refreshHeader() {
         String glasses = core.hid.state;
-        boolean ready = core.hid.isReady();
+        boolean ready = reader || core.hid.isReady();
         boolean ring = ringConnected();
         boolean bridge = bridgeRunning();
         String word; // for the dot display, at most 9 letters
 
         if (!hasBluetooth()) {
             word = "SETUP";
-            head("Bluetooth permission is missing", "The bridge can't reach the ring or the glasses without it",
+            head("Bluetooth permission is missing", reader ? "The app can't find the ring without it" : "The bridge can't reach the ring or the glasses without it",
                     "Grant permission", v -> requestBluetooth());
         } else if (!bluetoothOn()) {
             word = "BT OFF";
-            head("Bluetooth is off", "The bridge needs it for the ring and the glasses",
+            head("Bluetooth is off", reader ? "The ring connects over Bluetooth" : "The bridge needs it for the ring and the glasses",
                     "Open Bluetooth settings", v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         } else if (pairedRing == null) {
             word = "NO RING";
-            head("No ring is paired", "Find the ring and pair it with this phone",
+            head("No ring is paired", "Find the ring and pair it with this " + device(),
                     "Search for the ring", v -> {
                         showTab(SETUP);
                         setup.setOpen(true, false);
@@ -313,7 +337,7 @@ public class MainActivity extends Activity {
                     accessibilityEnabled() ? "It starts by itself. If this stays, turn it off and on in Accessibility"
                             : "Turn on R08 Ring Bridge in Accessibility so it can read the ring",
                     "Open Accessibility settings", v -> openAccessibility());
-        } else if (!bridge) {
+        } else if (!reader && !bridge) {
             word = "STOPPED";
             head("The bridge is stopped", "Start it to connect to the glasses",
                     "Start bridge", v -> startBridge());
@@ -323,7 +347,8 @@ public class MainActivity extends Activity {
         } else if (core.ringInOtherMode()) {
             word = core.ringMode == RingConfigurator.MODE_EBOOK ? "E-BOOK" : "NOT MUSIC";
             head("Ring is in " + RingConfigurator.modeName(core.ringMode) + " mode",
-                    "The glasses need Music mode. Turn the e-reader's Bluetooth off first",
+                    reader ? "Turning pages needs Music mode"
+                            : "The glasses need Music mode. Turn the e-reader's Bluetooth off first",
                     "Switch to Music", v -> {
                         chosenMode = RingConfigurator.MODE_MUSIC;
                         switchMode();
@@ -337,7 +362,7 @@ public class MainActivity extends Activity {
             head("Waiting for the glasses", sentence(glasses), null, null);
         } else {
             word = "READY";
-            head("Ring controls the glasses", lastGestureText(), null, null);
+            head(reader ? "Ring turns the pages" : "Ring controls the glasses", lastGestureText(), null, null);
         }
 
         int ringLink = pairedRing == null || !core.accessibilityConnected || !ring || core.ringInOtherMode() ? DotDisplay.BROKEN
@@ -353,7 +378,7 @@ public class MainActivity extends Activity {
         for (int i = 0; i < marks.length; i++) marks[i].setLast(GestureRecognizer.GESTURES[i].equals(last));
         if (core.gestureCount != seenGestures) {
             seenGestures = core.gestureCount;
-            display.play(last, ready && !core.lastGesture.endsWith("-> " + Action.NONE.label));
+            display.play(last, ready && !core.lastGesture.endsWith("-> " + Action.NONE.label) /* PageAction.NONE reads the same */);
         }
         details.setSummary(fix.getVisibility() == View.VISIBLE ? "Needs attention" : ready ? "All working" : "Waiting",
                 fix.getVisibility() == View.VISIBLE ? R.color.warning : R.color.text_secondary);
@@ -372,7 +397,8 @@ public class MainActivity extends Activity {
     private String lastGestureText() {
         String[] parts = core.lastGesture.split(" -> ", 2);
         if (parts.length < 2) return "Make a gesture on the ring to try it";
-        String sent = parts[1].equals(Action.NONE.label) ? "nothing assigned" : "sent " + parts[1];
+        String sent = parts[1].equals(Action.NONE.label) ? "nothing assigned"
+                : reader ? parts[1].toLowerCase(Locale.ROOT) : "sent " + parts[1];
         return "Last gesture: " + gestureLabel(parts[0]).toLowerCase(Locale.ROOT) + ", " + sent;
     }
 
@@ -417,6 +443,10 @@ public class MainActivity extends Activity {
             p.weight = 1.3f;
             row.addView(statusValues[i], p);
             details.body.addView(row);
+            statusRows[i] = row;
+        }
+        if (reader) { // background service, locked phone, glasses link, ready to send
+            for (int i : new int[]{3, 4, 6, 7}) statusRows[i].setVisibility(View.GONE);
         }
         card(SETUP, details);
     }
@@ -496,7 +526,8 @@ public class MainActivity extends Activity {
         return RingConfigurator.MODE_MUSIC;
     }
 
-    private static String modeLabel(int mode) {
+    private String modeLabel(int mode) {
+        if (reader) return mode == RingConfigurator.MODE_EBOOK ? "E-book, the ring's own mode" : "Music, for this app";
         return mode == RingConfigurator.MODE_EBOOK ? "E-book, for the e-reader" : "Music, for the glasses";
     }
 
@@ -508,7 +539,12 @@ public class MainActivity extends Activity {
         }
         int mode = shownMode();
         setText(modeField, modeLabel(mode));
-        setText(modeHelp, mode == RingConfigurator.MODE_EBOOK
+        if (reader) setText(modeHelp, mode == RingConfigurator.MODE_EBOOK
+                ? "The ring moves a pointer instead of sending keys, so this app can't use it. Some custom ring "
+                + "firmware only allows Music."
+                : "Taps and slides turn the pages. If the ring can't connect, turn off Bluetooth on the phone "
+                + "that used it last.");
+        else setText(modeHelp, mode == RingConfigurator.MODE_EBOOK
                 ? "Slides turn pages on the e-reader. The glasses get nothing until you switch back to Music. "
                 + "If the e-reader can't connect to the ring, turn this phone's Bluetooth off. Some custom ring firmware "
                 + "only allows Music."
@@ -554,14 +590,38 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(20), dp(20));
         cp.setMarginStart(dp(8));
         row.addView(Ui.icon(this, R.drawable.ic_chevron_down, R.color.text_muted), cp);
-        showAction(value, core.actionFor(gesture));
-        row.setOnClickListener(v -> pickAction(value, gesture));
+        if (reader) {
+            showPageAction(value, core.pageActionFor(gesture));
+            row.setOnClickListener(v -> pickPageAction(value, gesture));
+        } else {
+            showAction(value, core.actionFor(gesture));
+            row.setOnClickListener(v -> pickAction(value, gesture));
+        }
         return row;
     }
 
     private void showAction(TextView value, Action a) {
         value.setText(a.label);
         value.setTextColor(getColor(a == Action.NONE ? R.color.text_muted : R.color.text_primary));
+    }
+
+    private void showPageAction(TextView value, PageAction a) {
+        value.setText(a.label);
+        value.setTextColor(getColor(a == PageAction.NONE ? R.color.text_muted : R.color.text_primary));
+    }
+
+    private void pickPageAction(TextView value, String gesture) {
+        PopupMenu popup = new PopupMenu(this, value, Gravity.END);
+        for (PageAction a : PageAction.values()) popup.getMenu().add(1, a.ordinal(), Menu.NONE, a.label);
+        popup.getMenu().setGroupCheckable(1, true, true);
+        popup.getMenu().findItem(core.pageActionFor(gesture).ordinal()).setChecked(true);
+        popup.setOnMenuItemClickListener(item -> {
+            PageAction a = PageAction.values()[item.getItemId()];
+            core.setPageAction(gesture, a);
+            showPageAction(value, a);
+            return true;
+        });
+        popup.show();
     }
 
     private void pickAction(TextView value, String gesture) {
@@ -660,23 +720,80 @@ public class MainActivity extends Activity {
         core.perform(action);
     }
 
-    // ------------------------------------------------------------------ locked phone
+    // ------------------------------------------------------------------ glasses or e-reader, look, locked phone
+
+    private void buildUseFor() {
+        choice("Use the ring for", reader
+                        ? "Each gesture turns a page on this device. The bridge to the glasses is off."
+                        : "Each gesture goes to the glasses through the bridge on this phone.",
+                "Glasses", "E-reader", reader, on -> {
+                    core.setReaderMode(on);
+                    recreate();
+                });
+    }
+
+    private void buildPageTurn() {
+        boolean tap = core.turnByTap();
+        choice("Turn pages with", tap ? "A tap near the left or right edge of the screen."
+                        : "A swipe across the middle of the screen. Try a tap if your reading app ignores it.",
+                "Swipe", "Tap", tap, on -> {
+                    core.setTurnByTap(on);
+                    recreate();
+                });
+    }
+
+    private interface Choice {
+        void set(boolean second);
+    }
+
+    /** Two buttons of which one is chosen. */
+    private void choice(String title, String text, String first, String second, boolean isSecond, Choice c) {
+        LinearLayout box = Ui.column(this);
+        box.setPadding(0, dp(16), 0, dp(16));
+        box.addView(Ui.heading(this, title));
+        LinearLayout buttons = Ui.row(this);
+        Button a = Ui.button(this, first, !isSecond, v -> { if (isSecond) c.set(false); });
+        Button b = Ui.button(this, second, isSecond, v -> { if (!isSecond) c.set(true); });
+        a.setSelected(!isSecond);
+        b.setSelected(isSecond);
+        buttons.addView(a, Ui.share(this, 0));
+        buttons.addView(b, Ui.share(this, 8));
+        box.addView(buttons, Ui.below(this, 12));
+        box.addView(Ui.text(this, text, Ui.SMALL, R.color.text_secondary), Ui.below(this, 8));
+        card(HOME, box);
+    }
 
     private void buildLocked() {
+        switchCard("Work while locked", "The ring always controls the glasses. While the screen is off, the glasses' own "
+                + "music controls (next, pause) don't work until you unlock the phone.",
+                core.screenOffMode(), core::setScreenOffMode);
+    }
+
+    private void buildEink() {
+        switchCard("E-ink look", "White page, black lines and no motion.", core.einkLook(), on -> {
+            core.setEinkLook(on);
+            recreate();
+        });
+    }
+
+    private void switchCard(String title, String text, boolean checked, Choice c) {
         LinearLayout row = Ui.row(this);
         row.setPadding(0, dp(16), 0, dp(16));
         row.setBackgroundResource(R.drawable.row);
         LinearLayout texts = Ui.column(this);
-        texts.addView(Ui.heading(this, "Work while locked"));
-        texts.addView(Ui.text(this, "The ring always controls the glasses. While the screen is off, the glasses' own "
-                + "music controls (next, pause) don't work until you unlock the phone.", Ui.SMALL,
-                R.color.text_secondary), Ui.below(this, 4));
+        texts.addView(Ui.heading(this, title));
+        texts.addView(Ui.text(this, text, Ui.SMALL, R.color.text_secondary), Ui.below(this, 4));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Switch s = new Switch(this);
-        s.setContentDescription("Work while the phone is locked");
-        s.setChecked(core.screenOffMode());
+        s.setContentDescription(title);
+        s.setChecked(checked);
         s.setSaveEnabled(false); // the stored setting is the only source
-        s.setOnCheckedChangeListener((b, on) -> core.setScreenOffMode(on));
+        if (Ui.eink) {
+            int[][] states = {{android.R.attr.state_checked}, {}};
+            s.setThumbTintList(new ColorStateList(states, new int[]{0xFF000000, 0xFF777777}));
+            s.setTrackTintList(new ColorStateList(states, new int[]{0xFF000000, 0xFF777777}));
+        }
+        s.setOnCheckedChangeListener((b, on) -> c.set(on));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         p.setMarginStart(dp(16));
@@ -689,10 +806,16 @@ public class MainActivity extends Activity {
 
     private void buildSetup() {
         setup = new Fold(this, "Steps", false);
-        step(0, "Bluetooth permission", "Lets the bridge reach the ring and the glasses", v -> requestBluetooth());
-        step(1, "Ring", "Search for it and pair it with this phone", v -> togglePairing());
+        step(0, "Bluetooth permission", reader ? "Lets the app find the ring" : "Lets the bridge reach the ring and the glasses", v -> requestBluetooth());
+        step(1, "Ring", "Search for it and pair it with this " + device(), v -> togglePairing());
         buildPairing();
         step(2, "Ring service", "Turn on R08 Ring Bridge in Accessibility", v -> openAccessibility());
+        if (reader) {
+            setup.body.addView(Ui.text(this, "That's all: open your book and use the ring. The bridge, the battery "
+                    + "setting and the glasses aren't needed here.", Ui.SMALL, R.color.text_secondary), Ui.below(this, 8));
+            card(SETUP, setup);
+            return;
+        }
         step(3, "Bridge", "Tap to start or restart it", v -> startBridge());
         step(4, "Battery", "Set R08 Ring Bridge to Unrestricted, so it keeps working while locked",
                 v -> startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
@@ -758,7 +881,7 @@ public class MainActivity extends Activity {
     private void searchRing() {
         pairBox.setVisibility(View.VISIBLE);
         if (!hasBluetooth() || !core.pairing.hasPermission()) {
-            requestPermissions(BLUETOOTH_PERMISSIONS, SEARCH_AFTER_PERMISSION);
+            requestPermissions(Device.permissions(), SEARCH_AFTER_PERMISSION);
             return;
         }
         core.pairing.search();
@@ -792,6 +915,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean[] stepsDone() {
+        if (reader) return new boolean[]{hasBluetooth(), pairedRing != null, core.accessibilityConnected};
         return new boolean[]{
                 hasBluetooth(),
                 pairedRing != null,
@@ -820,7 +944,8 @@ public class MainActivity extends Activity {
      * user is looking at the screen.
      */
     private void foldSetup() {
-        boolean complete = hasBluetooth() && pairedRing != null && accessibilityEnabled() && batteryUnrestricted();
+        boolean complete = hasBluetooth() && pairedRing != null && accessibilityEnabled()
+                && (reader || batteryUnrestricted());
         if (setupWasComplete != null && setupWasComplete == complete) return;
         setupWasComplete = complete;
         setup.setOpen(!complete, false);
@@ -922,7 +1047,8 @@ public class MainActivity extends Activity {
                 new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         title.addView(Ui.button(this, "Copy", false, v -> copyLog()));
         box.addView(title);
-        box.addView(Ui.text(this, "Newest first. To check the locked phone: lock it, use the ring, unlock, and see "
+        box.addView(Ui.text(this, reader ? "Newest first: each ring key, the gesture it became and the page turn."
+                : "Newest first. To check the locked phone: lock it, use the ring, unlock, and see "
                 + "whether the keys arrived and were sent.", Ui.SMALL, R.color.text_secondary));
         eventLog = Ui.text(this, "", Ui.MONO, R.color.text_secondary);
         eventLog.setTypeface(Typeface.MONOSPACE);
@@ -977,20 +1103,18 @@ public class MainActivity extends Activity {
     // ------------------------------------------------------------------ permissions and services
 
     private boolean hasBluetooth() {
-        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) == PackageManager.PERMISSION_GRANTED;
+        return Device.bluetoothAllowed(this);
     }
 
     private void requestBluetooth() {
-        requestPermissions(BLUETOOTH_PERMISSIONS, 1);
+        requestPermissions(Device.permissions(), 1);
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (hasBluetooth()) {
-            core.startHid();
-            BridgeService.start(this);
+            core.startBridge();
             if (requestCode == SEARCH_AFTER_PERMISSION) core.pairing.search();
         }
         refresh();
@@ -1017,6 +1141,10 @@ public class MainActivity extends Activity {
         return core.serviceRunning && !"stopped".equals(state) && !"Bluetooth is off".equals(state);
     }
 
+    private String device() {
+        return reader ? "e-reader" : "phone";
+    }
+
     private void openAccessibility() {
         startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
     }
@@ -1024,8 +1152,7 @@ public class MainActivity extends Activity {
     private void startBridge() {
         if (!hasBluetooth()) { requestBluetooth(); return; }
         core.hid.stop();
-        core.startHid();
-        BridgeService.start(this);
+        core.startBridge();
     }
 
     // ------------------------------------------------------------------ layout

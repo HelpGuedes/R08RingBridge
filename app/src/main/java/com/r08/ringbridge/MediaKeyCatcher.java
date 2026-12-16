@@ -145,7 +145,7 @@ final class MediaKeyCatcher {
     /** Take the media-button slot: active session + receiver + a short burst of silence. */
     private void claim(String why) {
         ensureSession();
-        session.setMediaButtonBroadcastReceiver(new ComponentName(context, MediaButtonReceiver.class));
+        if (android.os.Build.VERSION.SDK_INT >= 31) session.setMediaButtonBroadcastReceiver(new ComponentName(context, MediaButtonReceiver.class));
         session.setActive(true);
         lastClaimAt = SystemClock.uptimeMillis();
         playSilence();
@@ -156,7 +156,7 @@ final class MediaKeyCatcher {
     private void release() {
         if (session == null || !session.isActive()) return;
         session.setActive(false);
-        session.setMediaButtonBroadcastReceiver(null);
+        if (android.os.Build.VERSION.SDK_INT >= 31) session.setMediaButtonBroadcastReceiver(null);
         core.log("released media buttons (screen on)");
     }
 

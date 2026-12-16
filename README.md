@@ -202,6 +202,24 @@ If the ring answers but keeps reporting another mode, the app tries twice more a
 ring's firmware doesn't accept the mode. That is the case with custom firmware that is fixed to Music:
 such a ring can't be switched to E-book by any app, QRing included.
 
+## Turning pages on an e-reader
+
+The app can also run on an Android e-reader (made for Boox, Android 10 or newer) and turn pages with the
+ring. The ring stays in **Music** mode, so this works with ring firmware that only allows Music.
+
+1. Install the APK on the e-reader and choose **Use the ring for → E-reader** on Home. On a Boox this and
+   the **E-ink look** are already chosen.
+2. **Setup → Steps:** pair the ring (turn Bluetooth off on the phone first: the ring talks to one device at
+   a time) and turn on the ring service in Accessibility. Nothing else is needed: no bridge, no battery
+   setting, no glasses.
+3. Open a book. By default a slide down or one tap turns to the next page and a slide up to the previous
+   one. Change that under **Gestures**.
+
+Pages turn with a swipe across the middle of the screen. If the reading app ignores it, choose **Turn
+pages with → Tap**, which taps near the right or left edge. The touches go to whatever app is open.
+
+The **E-ink look** (white page, black lines, no motion) can be switched on anywhere, also on a phone.
+
 ## Using it with the phone locked
 
 With the screen off, Android sends media keys to the "media button" app (the app that most

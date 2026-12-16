@@ -23,9 +23,19 @@ final class Dots {
     static final String[] PHONE = {
             " ##### ", "#     #", "#     #", "#     #", "#     #", "#     #",
             "#     #", "#     #", "#     #", "#     #", " ##### "};
+    /**
+     * The glasses in 3D, seen from the front left: projected from the model of the MemoMind One "Archive"
+     * frame, lenses left out. 3 = front, 2 = near temple, 1 = far temple.
+     */
     static final String[] GLASSES = {
-            "######   ######", "#    #####    #", "#    #   #    #", "#    #   #    #", "#    #   #    #",
-            " ####     #### "};
+            "                  1111 ", "                 11111 ", "2               3333333", "22 3  333333333311   33",
+            "2223333    333311    3 ", " 2233      3  3      3 ", "  2 3      3  3     3  ", "    3      3   3   3   ",
+            "     3    3     333    ", "      3333             "};
+
+    /** A tablet or e-reader in 3D. 3 = front edge, 2 = side, 1 = lines of text. */
+    static final String[] READER = {
+            " 33333333", "23      3", "23 1111 3", "23      3", "23 1111 3", "23      3", "23 1111 3",
+            "23      3", "23 11   3", "23      3", "23      3", "233333333", "22222222 "};
 
     private static final String LETTERS = " -ABCDEFGHIJKLMNOPQRSTUVWXYZ";
     /** Five columns per letter, lowest bit at the top. */

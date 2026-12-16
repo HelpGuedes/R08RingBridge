@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- E-ink look. MainActivity picks it with the night mode of its own configuration, not the phone's. -->
+<resources>
+    <color name="page">#FFFFFF</color>
+    <color name="on_primary">#000000</color>
+    <color name="card">#FFFFFF</color>
+    <color name="raised">#FFFFFF</color>
+    <color name="popup">#FFFFFF</color>
+    <color name="hairline">#000000</color>
+    <color name="press">#00FFFFFF</color>
+    <color name="text_primary">#000000</color>
+    <color name="text_secondary">#2E2E2E</color>
+    <color name="text_muted">#4D4D4D</color>
+    <color name="signal">#000000</color>
+    <color name="warning">#000000</color>
+    <color name="dot_half">#000000</color>
+    <color name="dot_shade">#000000</color>
+    <color name="dot_off">#00FFFFFF</color>
+</resources>
