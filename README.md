@@ -138,19 +138,21 @@ was added were signed with a random key: uninstall those once.)
 
 ### 3. Set up the bridge app
 
-The app's **Setup** panel stays open at the top until its four steps are done, then folds away lower
-down. The button under the ring-phone-glasses drawing always offers the next thing to fix.
+The app has three tabs: **Home** (dot display, ring touch mode, locked-phone switch), **Gestures** (what
+each gesture sends, timing) and **Setup** (steps, test keys, ring name, status, event log). The steps in
+**Setup** stay open until all four are done. The button under the dot display on **Home** always offers
+the next thing to fix.
 
-1. Open **R08 Ring Bridge** → **Setup** → **Bluetooth permission**.
+1. Open **R08 Ring Bridge** → **Setup** → **Steps** → **Bluetooth permission**.
 2. **Enable the ring service:** Settings → Accessibility → R08 Ring Bridge → On.
    If Android says **"Restricted setting"**: Settings → Apps → R08 Ring Bridge → ⋮ (top right) →
    **Allow restricted settings**, then enable it again.
 3. Tap **Bridge** to start or restart it. This starts the HID advertising and a background service with a
    small permanent notification ("Ring → glasses bridge running"), which keeps the bridge alive
    while the phone is locked. Allow notifications when asked.
-4. Open **Status** and slide the ring: **Last ring key** should show something like
-   `KEYCODE_MEDIA_NEXT from R08_xxxx (screen on)`. If it stays at "None yet", open **Timing and ring
-   name** and set **Ring name contains** to part of the name the ring has in Android's Bluetooth settings.
+4. Open **Setup → Status** and slide the ring: **Last ring key** should show something like
+   `KEYCODE_MEDIA_NEXT from R08_xxxx (screen on)`. If it stays at "None yet", open **Ring name**
+   and set it to part of the name the ring has in Android's Bluetooth settings.
 5. **Battery:** tap **Battery** and set the app to
    *Unrestricted* / *Don't optimize*, so the phone does not pause it while locked.
 
@@ -175,13 +177,13 @@ In the MemoMind app's mapping screen, for each glasses action you want:
 Slides already move up and down through the glasses' built-in keyboard support. They only need
 mapping if you want them to do something else.
 
-The bridge app's **Test the glasses** buttons send the same keys as the ring gestures, which is handy
+The **Setup → Test the glasses** buttons send the same keys as the ring gestures, which is handy
 for testing without the ring.
 
 ## Switching the ring between Music and E-book mode
 
 The bridge needs the ring in **Music** touch mode. To use the ring on an e-reader, switch it to
-**E-book** mode. You don't need QRing for either: open **Ring touch mode** in the bridge app, pick the
+**E-book** mode. You don't need QRing for either: open **Ring touch mode** on the Home tab, pick the
 mode in the dropdown and tap **Switch ring**. Picking a mode sends nothing until you tap the button.
 
 - **To the e-reader:** pick **E-book**. The glasses get nothing from the ring in this mode. The ring
@@ -210,7 +212,7 @@ recently started audio, e.g. your music player) instead of the Accessibility ser
 
 A foreground service (notification "Ring → glasses bridge running") keeps this running.
 
-**Checking it:** lock the phone, use the ring, unlock and open the app. The **Event log** shows,
+**Checking it:** lock the phone, use the ring, unlock and open the app. **Setup → Event log** shows,
 in order: `screen off`, `claimed media buttons`, then for each ring event `key ...`,
 `gesture ... -> ...` and `sent key to glasses`. Where the chain stops tells you what failed:
 
@@ -245,11 +247,11 @@ you prefer the old behavior (ring works only with the screen on).
   locked").
 - **Ring stops responding after a while:** QRing (or another device) took over the ring. Force-stop
   QRing and reconnect the ring in Android's Bluetooth settings.
-- **Glasses don't see the phone when scanning:** tap **Setup → Bridge** to restart it. If the
+- **Glasses don't see the phone when scanning:** tap **Setup → Steps → Bridge** to restart it. If the
   status says advertising failed with error 1, shorten the phone's Bluetooth name.
 - **A multi-tap comes out as separate taps:** tap faster, or raise the tap window.
 - **"Tap, then slide" comes out as a tap and a separate slide:** the ring only reports a slide
-  after it has recognized the swipe, so the slide arrives well after the tap. **Status → Last
+  after it has recognized the swipe, so the slide arrives well after the tap. **Setup → Status → Last
   gap, tap to slide** shows the measured gap: set the **Combo buffer** above your typical gap
   (e.g. gap 700 ms → buffer 900-1000 ms). Note that while a tap-then-slide combo is assigned,
   a single tap waits for the buffer before it fires.

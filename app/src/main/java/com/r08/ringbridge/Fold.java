@@ -25,9 +25,9 @@ final class Fold extends LinearLayout {
         header = Ui.row(c);
         header.setMinimumHeight(Ui.dp(c, nested ? 48 : 56));
         header.setBackgroundResource(R.drawable.row);
-        TextView t = nested ? Ui.text(c, title, Ui.BODY, R.color.text_primary) : Ui.heading(c, title);
+        TextView t = nested ? Ui.mono(c, title, Ui.BODY, R.color.text_primary) : Ui.heading(c, title);
         header.addView(t);
-        summary = Ui.text(c, "", Ui.SMALL, R.color.text_secondary);
+        summary = Ui.mono(c, "", Ui.SMALL, R.color.text_secondary);
         summary.setGravity(Gravity.END);
         header.addView(summary, Ui.share(c, 16));
         chevron = Ui.icon(c, R.drawable.ic_chevron_down, R.color.text_muted);

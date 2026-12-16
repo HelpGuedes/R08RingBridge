@@ -34,7 +34,7 @@ public class BridgeService extends Service {
         PendingIntent open = PendingIntent.getActivity(this, 0,
                 new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .setSmallIcon(R.drawable.ic_ring)
                 .setContentTitle("R08 Ring Bridge")
                 .setContentText("Ring → glasses bridge running")
                 .setContentIntent(open)

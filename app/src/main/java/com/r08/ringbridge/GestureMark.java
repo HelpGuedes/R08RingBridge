@@ -5,23 +5,24 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.View;
 
-/** Draws a gesture the way it is made: a dot for each tap, an arrow for each slide, left to right. */
+/** Draws a gesture the way it is made: a dot for each tap, a dotted arrow for each slide, left to right. */
 final class GestureMark extends View {
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final String steps; // '.' tap, '^' slide up, 'v' slide down
 
     GestureMark(Context c, String gesture) {
         super(c);
         steps = steps(gesture);
-        int color = c.getColor(R.color.live);
-        fill.setColor(color);
-        line.setColor(color);
-        line.setStyle(Paint.Style.STROKE);
-        line.setStrokeWidth(Ui.dp(c, 2));
-        line.setStrokeCap(Paint.Cap.ROUND);
-        line.setStrokeJoin(Paint.Join.ROUND);
+        paint.setColor(c.getColor(R.color.text_primary));
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+    }
+
+    /** Red marks the gesture made last. */
+    void setLast(boolean last) {
+        int color = getContext().getColor(last ? R.color.signal : R.color.text_primary);
+        if (color == paint.getColor()) return;
+        paint.setColor(color);
+        invalidate();
     }
 
     static String steps(String gesture) {
@@ -42,27 +43,24 @@ final class GestureMark extends View {
 
     @Override
     protected void onMeasure(int w, int h) {
-        setMeasuredDimension(Ui.dp(getContext(), 60), Ui.dp(getContext(), 20));
+        setMeasuredDimension(Ui.dp(getContext(), 60), Ui.dp(getContext(), 24));
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         float u = getResources().getDisplayMetrics().density;
         float cy = getHeight() / 2f;
-        float x = u;
+        float pitch = 3 * u;
+        float x = 0;
         for (int i = 0; i < steps.length(); i++) {
             char s = steps.charAt(i);
             if (s == '.') {
-                canvas.drawCircle(x + 3.5f * u, cy, 3.5f * u, fill);
-                x += 11 * u;
+                canvas.drawCircle(x + 4 * u, cy, 4 * u, paint);
+                x += 12 * u;
             } else {
-                float d = s == '^' ? -1 : 1;
-                float cx = x + 5 * u;
-                float tip = cy + d * 7 * u;
-                canvas.drawLine(cx, cy - d * 7 * u, cx, tip, line);
-                canvas.drawLine(cx, tip, cx - 4.5f * u, tip - d * 4.5f * u, line);
-                canvas.drawLine(cx, tip, cx + 4.5f * u, tip - d * 4.5f * u, line);
-                x += 15 * u;
+                String[] arrow = s == '^' ? Dots.UP : Dots.DOWN;
+                DotIcon.draw(canvas, arrow, x, cy - arrow.length * pitch / 2, pitch, paint);
+                x += 5 * pitch + 4 * u;
             }
         }
     }

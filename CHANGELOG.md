@@ -9,6 +9,34 @@ the fixed signing key was added).
 
 ---
 
+## Release 16: App icon and dot-matrix theme
+
+```
+Add an app icon and a dot-matrix theme with three tabs
+
+The app had Android's default icon, and its single long page still
+looked like a settings list.
+
+- App icon: a ring made of dots with one red dot. Adaptive, with a
+  one-color version for themed icons. The notification uses the ring too
+- Dot display on Home: ring, phone and glasses with the links between
+  them, and one word for the state (READY, E-BOOK, NO RING...). Each
+  gesture shows on it for two seconds, and a red dot runs along the
+  links when it was sent. An amber cross marks a broken link
+- Three tabs: Home (display, ring touch mode, locked phone), Gestures
+  (mapping, timing), Setup (steps, test keys, ring name, status, log)
+- The gesture made last is marked red in the gesture list
+- Always black: replaces the light and dark themes
+- Long names no longer squeeze the action with large text
+
+No change to gestures, timing, saved settings or the HID layout:
+installs as an update, no re-pairing needed.
+```
+
+**Result:** not tested yet. Compiles, and the screens were checked as rendered pictures on the PC, not on a phone.
+
+---
+
 ## Release 15: Redesigned screen and E-book mode
 
 ```
