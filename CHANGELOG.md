@@ -9,6 +9,38 @@ the fixed signing key was added).
 
 ---
 
+## Release 15: Redesigned screen and E-book mode
+
+```
+Redesign the app's screen and add E-book mode for the ring
+
+The screen was one long list in which everything looked equally
+important. It now answers "is the ring working with the glasses?" first
+and folds away what is rarely needed.
+
+- Ring, phone and glasses drawn as a chain at the top: a broken link
+  changes color, and one button offers the next thing to fix
+- Ring touch mode is a fold-out panel with a dropdown (Music, E-book),
+  "Switch ring" and "Check mode". E-book sends the same commands as
+  Music with mode 4, the number QRing's own mode picker uses
+- Gestures drawn as marks (a dot per tap, an arrow per slide)
+- Test keys laid out as a direction pad; media keys fold out
+- Setup stays open at the top until its four steps are done, then folds
+- Status details and timing fold out; the event log has a Copy button
+- Dark theme, follows the phone
+- Timing and ring name are also saved when leaving the app, not only
+  when the field loses focus; an empty ring name is ignored
+- Removed outdated help about importing a map for Double and Long
+
+No change to gestures, timing, saved settings or the HID layout:
+installs as an update, no re-pairing needed.
+```
+
+**Result:** not tested yet. Code and resources compile; not yet seen on a phone, and E-book mode not tried on
+the ring.
+
+---
+
 ## Release 14: Updates through Obtainium
 
 ```

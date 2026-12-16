@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="page">#FAFAFA</color>
+    <color name="raised">#F0F0F1</color>
+    <color name="popup">#FFFFFF</color>
+    <color name="hairline">#17171717</color>
+    <color name="press">#1F171717</color>
+    <color name="text_primary">#171717</color>
+    <color name="text_secondary">#525252</color>
+    <color name="text_muted">#6B6B6B</color>
+    <color name="live">#15803D</color>
+    <color name="warning">#B45309</color>
+</resources>

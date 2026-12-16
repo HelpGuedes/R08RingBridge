@@ -138,17 +138,20 @@ was added were signed with a random key: uninstall those once.)
 
 ### 3. Set up the bridge app
 
-1. Open **R08 Ring Bridge** → **Grant Bluetooth permissions**.
+The app's **Setup** panel stays open at the top until its four steps are done, then folds away lower
+down. The button under the ring-phone-glasses drawing always offers the next thing to fix.
+
+1. Open **R08 Ring Bridge** → **Setup** → **Bluetooth permission**.
 2. **Enable the ring service:** Settings → Accessibility → R08 Ring Bridge → On.
    If Android says **"Restricted setting"**: Settings → Apps → R08 Ring Bridge → ⋮ (top right) →
    **Allow restricted settings**, then enable it again.
-3. **Start / restart the bridge.** This starts the HID advertising and a background service with a
+3. Tap **Bridge** to start or restart it. This starts the HID advertising and a background service with a
    small permanent notification ("Ring → glasses bridge running"), which keeps the bridge alive
    while the phone is locked. Allow notifications when asked.
-4. Check the status at the top: slide the ring and **Last ring key** should show something like
-   `KEYCODE_MEDIA_NEXT from R08_xxxx (screen on)`. If it stays `-`, set **Ring device name contains**
-   to part of the name the ring has in Android's Bluetooth settings.
-5. **Battery:** tap "Battery: set R08 Ring Bridge to Unrestricted" and set the app to
+4. Open **Status** and slide the ring: **Last ring key** should show something like
+   `KEYCODE_MEDIA_NEXT from R08_xxxx (screen on)`. If it stays at "None yet", open **Timing and ring
+   name** and set **Ring name contains** to part of the name the ring has in Android's Bluetooth settings.
+5. **Battery:** tap **Battery** and set the app to
    *Unrestricted* / *Don't optimize*, so the phone does not pause it while locked.
 
 ### 4. Connect the phone to the glasses
@@ -172,22 +175,24 @@ In the MemoMind app's mapping screen, for each glasses action you want:
 Slides already move up and down through the glasses' built-in keyboard support. They only need
 mapping if you want them to do something else.
 
-The bridge app's **Up / Down / Double / Long** test buttons send the same keys as the ring
-gestures, which is handy for testing without the ring.
+The bridge app's **Test the glasses** buttons send the same keys as the ring gestures, which is handy
+for testing without the ring.
 
-## Switching the ring back to Music mode
+## Switching the ring between Music and E-book mode
 
-The bridge needs the ring in **Music** touch mode. If you use the ring in another mode elsewhere (for
-example E-book on an e-reader), you don't need QRing to switch back:
+The bridge needs the ring in **Music** touch mode. To use the ring on an e-reader, switch it to
+**E-book** mode. You don't need QRing for either: open **Ring touch mode** in the bridge app, pick the
+mode in the dropdown and tap **Switch ring**. Picking a mode sends nothing until you tap the button.
 
-1. Turn off the e-reader's Bluetooth (the ring talks to one device at a time).
-2. In the bridge app, tap **Ring → Music mode**.
+- **To the e-reader:** pick **E-book**. The glasses get nothing from the ring in this mode. The ring
+  talks to one device at a time, so if the e-reader can't connect to it, turn the phone's Bluetooth off.
+- **Back to the glasses:** turn the e-reader's Bluetooth off, then pick **Music**.
 
-The app sends the same commands QRing uses (`3B 02 00 01 05`, `3B 02 01 00 00`, `3B 02 02 01 01`)
-over the ring's command channel. The ring restarts its Bluetooth link to apply a new mode, so
-the app reconnects, finishes, and then **reads the mode back** (`3B 01 00`). The status line
-"Ring touch mode" shows the result, and the event log shows each step (`ring: …`).
-**Read ring mode** only reads the current mode.
+The app sends the same commands QRing uses over the ring's command channel: `3B 02 00 <mode> 05`,
+`3B 02 01 00 00`, `3B 02 02 <mode> 01`, where the mode is 1 for Music and 4 for E-book. The ring restarts
+its Bluetooth link to apply a new mode, so the app reconnects, finishes, and then **reads the mode
+back** (`3B 01 00`). The panel shows the result, and the event log shows each step (`ring: …`).
+**Check mode** only reads the current mode.
 
 ## Using it with the phone locked
 
@@ -227,8 +232,7 @@ you prefer the old behavior (ring works only with the screen on).
 |---|---|---|
 | Tap window | 350 ms | Maximum gap between taps of one multi-tap |
 | Combo buffer | 500 ms | How long a tap waits for a slide ("tap, then slide") and a slide for a tap ("slide, then tap"). Only used when such a combo is assigned |
-| Long-press hold | 2100 ms | How long held actions keep the key down |
-| Ring device name contains | `R08` | Only input devices with this in their name are captured; everything else passes through |
+| Ring name contains | `R08` | Only input devices with this in their name are captured; everything else passes through |
 | Work while the phone is locked | on | Takes media buttons while the screen is off (see above) |
 
 ## Troubleshooting
@@ -241,12 +245,12 @@ you prefer the old behavior (ring works only with the screen on).
   locked").
 - **Ring stops responding after a while:** QRing (or another device) took over the ring. Force-stop
   QRing and reconnect the ring in Android's Bluetooth settings.
-- **Glasses don't see the phone when scanning:** press "Start / restart HID advertising". If the
+- **Glasses don't see the phone when scanning:** tap **Setup → Bridge** to restart it. If the
   status says advertising failed with error 1, shorten the phone's Bluetooth name.
 - **A multi-tap comes out as separate taps:** tap faster, or raise the tap window.
 - **"Tap, then slide" comes out as a tap and a separate slide:** the ring only reports a slide
-  after it has recognized the swipe, so the slide arrives well after the tap. The status line
-  **Last gap tap->slide** shows the measured gap: set the **Combo buffer** above your typical gap
+  after it has recognized the swipe, so the slide arrives well after the tap. **Status → Last
+  gap, tap to slide** shows the measured gap: set the **Combo buffer** above your typical gap
   (e.g. gap 700 ms → buffer 900-1000 ms). Note that while a tap-then-slide combo is assigned,
   a single tap waits for the buffer before it fires.
 - **Glasses find the phone but don't connect** (often after reinstalling or after an update that

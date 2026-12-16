@@ -34,6 +34,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     private final MediaKeyCatcher mediaKeys;
     private final RingConfigurator ringConfig;
     volatile int ringMode = -1; // last touch mode read from the ring, -1 = unknown
+    volatile String ringMessage = ""; // last step or result of a ring mode change, for the UI
     private final PowerManager.WakeLock wakeLock;
 
     volatile boolean accessibilityConnected;
@@ -42,6 +43,8 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     volatile String lastKey = "-";
     volatile String lastGesture = "-";
+    private volatile int gesturesAtModeRead;
+    volatile int gestureCount; // lets the UI notice the same gesture twice in a row
     private Runnable uiListener;
 
     private BridgeCore(Context app) {
@@ -221,6 +224,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     public void onGesture(String gesture) {
         Action a = actionFor(gesture);
         lastGesture = gesture + " -> " + a.label;
+        gestureCount++;
         log("gesture " + gesture + " -> " + a.label);
         perform(a);
         notifyUi();
@@ -245,23 +249,34 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
 
     // ------------------------------------------------------------------ ring touch mode
 
-    void setRingMusicMode() { ringConfig.setMode(RingConfigurator.MODE_MUSIC, ringFilter()); notifyUi(); }
+    void setRingMode(int mode) { ringConfig.setMode(mode, ringFilter()); notifyUi(); }
 
     void readRingMode() { ringConfig.readMode(ringFilter()); notifyUi(); }
 
     boolean ringConfigBusy() { return ringConfig.isBusy(); }
 
-    String ringModeText() {
-        if (ringConfig.isBusy()) return "working...";
-        if (ringMode < 0) return "unknown (tap \"Read ring mode\")";
-        if (ringMode == RingConfigurator.MODE_MUSIC) return "Music (1) - right mode for the bridge";
-        return "mode " + ringMode + " - not Music: tap \"Ring -> Music mode\"";
+    /**
+     * True when the ring was last read in a mode other than Music. Gestures arriving after that read
+     * mean the mode was changed somewhere else (e.g. in QRing), so the reading no longer counts.
+     */
+    boolean ringInOtherMode() {
+        return ringMode >= 0 && ringMode != RingConfigurator.MODE_MUSIC && gestureCount == gesturesAtModeRead;
     }
 
-    @Override public void onRingLog(String message) { log("ring: " + message); }
+    String ringModeText() {
+        if (ringConfig.isBusy()) return "Working";
+        if (ringMode < 0) return "Not checked";
+        return RingConfigurator.modeName(ringMode) + " (" + ringMode + ")";
+    }
+
+    @Override public void onRingLog(String message) {
+        ringMessage = message;
+        log("ring: " + message);
+    }
 
     @Override public void onRingMode(int appType) {
         ringMode = appType;
+        gesturesAtModeRead = gestureCount;
         notifyUi();
     }
 

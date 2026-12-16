@@ -26,6 +26,7 @@ import java.util.UUID;
  */
 final class RingConfigurator {
     static final int MODE_MUSIC = 1;
+    static final int MODE_EBOOK = 4;
     private static final int SLEEP_MINUTES = 5;
     private static final int MAX_ATTEMPTS = 4;
     private static final long OVERALL_TIMEOUT_MS = 40000;
@@ -67,7 +68,20 @@ final class RingConfigurator {
         return busy;
     }
 
-    /** Switch the ring to the given touch mode (1 = Music) and verify it. */
+    /** Name of a touch mode, as numbered by QRing's own mode picker. */
+    static String modeName(int appType) {
+        switch (appType) {
+            case 0: return "Off";
+            case MODE_MUSIC: return "Music";
+            case 2: return "Short video";
+            case 3: return "Tasbih";
+            case MODE_EBOOK: return "E-book";
+            case 5: return "Camera";
+            default: return "Mode " + appType;
+        }
+    }
+
+    /** Switch the ring to the given touch mode (1 = Music, 4 = E-book) and verify it. */
     void setMode(int appType, String ringNameFilter) {
         if (busy) return;
         queue.clear();
@@ -76,7 +90,7 @@ final class RingConfigurator {
         queue.add(packet(0x3B, 0x02, 0x02, appType, 0x01));
         queue.add(packet(0x3B, 0x01, 0x00));
         targetMode = appType;
-        start(ringNameFilter, "setting ring to mode " + appType + (appType == MODE_MUSIC ? " (Music)" : ""));
+        start(ringNameFilter, "setting ring to mode " + appType + " (" + modeName(appType) + ")");
     }
 
     /** Read the ring's current touch mode. */
@@ -179,10 +193,11 @@ final class RingConfigurator {
         listener.onRingMode(mode);
         if (targetMode < 0) {
             finish(null);
-            log("ring touch mode = " + mode + (mode == MODE_MUSIC ? " (Music)" : ""));
+            log("ring touch mode = " + mode + " (" + modeName(mode) + ")");
         } else if (mode == targetMode) {
             finish(null);
-            log("ring is now in mode " + mode + (mode == MODE_MUSIC ? " (Music). Taps and slides go to the bridge" : ""));
+            log("ring is now in mode " + mode + " (" + modeName(mode) + ")"
+                    + (mode == MODE_MUSIC ? ". Taps and slides go to the bridge" : ". The bridge is paused until Music mode"));
         } else {
             log("ring reports mode " + mode + ", expected " + targetMode + ": sending again");
             next = 0;
