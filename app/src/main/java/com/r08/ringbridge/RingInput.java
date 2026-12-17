@@ -35,8 +35,11 @@ enum RingInput {
         }
     }
 
-    /** Covers the stock firmware and the custom one that counts taps: Left = 2 taps, Right = 3, Stop = moved. */
-    static RingInput defaultFor(int keyCode) {
+    /**
+     * Covers the stock firmware and the custom one that counts taps. That one exists with two key lists:
+     * Left, Right and Stop for 2 taps, 3 taps and "moved", or (powerList) Stop, Mute and Power.
+     */
+    static RingInput defaultFor(int keyCode, boolean powerList) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
             case KeyEvent.KEYCODE_MEDIA_PLAY:
@@ -48,7 +51,10 @@ enum RingInput {
                 return TAP;
             case KeyEvent.KEYCODE_DPAD_LEFT:
                 return TAP2;
+            case KeyEvent.KEYCODE_MEDIA_STOP:
+                return powerList ? TAP2 : IGNORE;
             case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case KeyEvent.KEYCODE_VOLUME_MUTE:
                 return TAP3;
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
             case KeyEvent.KEYCODE_VOLUME_UP:

@@ -160,7 +160,8 @@ final class RingPairing {
                 say("Paired " + f.name + ", but its name doesn't contain \"" + core.ringFilter()
                         + "\". If it is the ring, change that under Ring name");
             } else {
-                say("Paired. Tap the ring to connect it. If it stays disconnected, tap its name in Bluetooth settings");
+                say("Paired. If it doesn't connect in a few seconds, open Bluetooth settings and tap its name there: "
+                        + "Android only lets its own settings connect it");
             }
         } else if (state == BluetoothDevice.BOND_NONE && previous == BluetoothDevice.BOND_BONDING) {
             fail();

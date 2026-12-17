@@ -5,12 +5,14 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.hardware.input.InputManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -26,6 +28,7 @@ import java.util.TreeSet;
 final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink, GestureRecognizer.Config,
         RingConfigurator.Listener {
 
+    private static final int KEEP_EVENTS = 150;
     private static BridgeCore instance;
 
     static synchronized BridgeCore get(Context context) {
@@ -55,12 +58,19 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     volatile boolean accessibilityConnected;
     volatile boolean serviceRunning;
     private final ArrayDeque<String> events = new ArrayDeque<>();
+    private final EventFile eventFile;
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     volatile String lastKey = "-";
     volatile int lastKeyCode;
     volatile boolean learning;
     volatile int learnedKey; // set once a key was learned, until the UI has asked what it counts as
     private int ignoredKey;
+    private boolean powerKey;
+    private long powerCheckedAt;
+    private boolean applyingMotion;
+    private int motionType = -2; // -2 = not checked, -1 = failed
+    private int motionRetries;
+    private final Runnable motionCheck = () -> applyMotion(false);
     private long ignoredAt;
     volatile String lastGesture = "-";
     private volatile int gesturesAtModeRead;
@@ -70,6 +80,9 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     private BridgeCore(Context app) {
         this.app = app;
         prefs = app.getSharedPreferences("ring_bridge", Context.MODE_PRIVATE);
+        eventFile = new EventFile(new File(app.getFilesDir(), "events.txt"));
+        for (String line : eventFile.read(KEEP_EVENTS)) events.addFirst(line);
+        keepCrashes();
         hid = new HidPeripheral(app, this, prefs);
         recognizer = new GestureRecognizer(handler, this, this);
         mediaKeys = new MediaKeyCatcher(app, this, handler);
@@ -104,6 +117,7 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         } else {
             app.registerReceiver(screenOff, filter);
         }
+        watchRing();
     }
 
     // ------------------------------------------------------------------ settings
@@ -198,6 +212,8 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         String name = st == android.bluetooth.BluetoothDevice.BOND_BONDED ? "PAIRED"
                 : st == android.bluetooth.BluetoothDevice.BOND_BONDING ? "pairing..."
                 : (prev == android.bluetooth.BluetoothDevice.BOND_BONDING ? "PAIRING FAILED" : "unpaired");
+        int reason = intent.getIntExtra("android.bluetooth.device.extra.REASON", -1);
+        if (st == android.bluetooth.BluetoothDevice.BOND_NONE && reason >= 0) name += " (reason " + reason + ")";
         if (d != null) pairing.onBond(d, st, prev);
         log("bond " + (d == null ? "?" : d.getAddress()) + ": " + name);
     }
@@ -291,10 +307,112 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         notifyUi();
     }
 
+    // ------------------------------------------------------------------ the ring as an input device
+
+    /** Android's input devices that belong to the ring (it can show up as more than one). */
+    private List<InputDevice> ringDevices() {
+        List<InputDevice> list = new ArrayList<>();
+        String filter = ringFilter().trim().toLowerCase(Locale.ROOT);
+        if (filter.isEmpty()) return list;
+        for (int id : InputDevice.getDeviceIds()) {
+            InputDevice d = InputDevice.getDevice(id);
+            if (d != null && d.getName() != null && d.getName().toLowerCase(Locale.ROOT).contains(filter)) list.add(d);
+        }
+        return list;
+    }
+
+    boolean ringConnected() { return !ringDevices().isEmpty(); }
+
+    /**
+     * True when the ring's key list has a power key. Android handles that key before any app sees it, so it
+     * can only be stopped in the ring. Asked at most every few seconds; keeps the last answer while the ring
+     * is away.
+     */
+    boolean ringHasPowerKey() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (powerCheckedAt != 0 && now - powerCheckedAt < 3000) return powerKey;
+        powerCheckedAt = now;
+        List<InputDevice> ring = ringDevices();
+        if (!ring.isEmpty()) {
+            boolean has = false;
+            for (InputDevice d : ring) has |= d.hasKeys(KeyEvent.KEYCODE_POWER)[0];
+            powerKey = has;
+        }
+        return powerKey;
+    }
+
+    // ------------------------------------------------------------------ movement
+
+    /** Keep the ring from sending a key whenever it moves. */
+    boolean motionOff() { return prefs.getBoolean("motion_off", true); }
+
+    void setMotionOff(boolean off) {
+        prefs.edit().putBoolean("motion_off", off).apply();
+        motionRetries = 0;
+        applyMotion(true);
+    }
+
+    /** "": not checked yet. */
+    String motionText() {
+        if (applyingMotion) return "Talking to the ring";
+        if (motionType == RingConfigurator.MOTION_SILENT) return "The ring sends nothing when it moves";
+        if (motionType == -1) return "Not done yet. Wake the ring with a tap; the app tries again by itself";
+        if (motionType >= 0) return "Left to the ring's firmware";
+        return "";
+    }
+
+    /** The setting is lost when the ring restarts, so it is checked each time the ring connects. */
+    private void applyMotion(boolean evenIfFirmware) {
+        handler.removeCallbacks(motionCheck);
+        ringConfig.setMotionType(motionOff() ? RingConfigurator.MOTION_SILENT : RingConfigurator.MOTION_FIRMWARE);
+        if (!motionOff() && !evenIfFirmware) return;
+        if (!Device.bluetoothAllowed(app) || !ringConnected()) return;
+        if (ringConfig.isBusy()) {
+            handler.postDelayed(motionCheck, 5000);
+            return;
+        }
+        applyingMotion = true;
+        ringConfig.applyMotion(ringFilter());
+        notifyUi();
+    }
+
+    @Override public void onRingMotion(int type) {
+        applyingMotion = false;
+        motionType = type;
+        if (type == -1 && motionRetries < 5) {
+            motionRetries++;
+            handler.removeCallbacks(motionCheck);
+            handler.postDelayed(motionCheck, 15000);
+        } else if (type != -1) {
+            motionRetries = 0;
+        }
+        notifyUi();
+    }
+
+    private void watchRing() {
+        InputManager im = (InputManager) app.getSystemService(Context.INPUT_SERVICE);
+        im.registerInputDeviceListener(new InputManager.InputDeviceListener() {
+            @Override public void onInputDeviceAdded(int id) {
+                InputDevice d = InputDevice.getDevice(id);
+                String name = d == null || d.getName() == null ? "" : d.getName();
+                String filter = ringFilter().trim().toLowerCase(Locale.ROOT);
+                if (filter.isEmpty() || !name.toLowerCase(Locale.ROOT).contains(filter)) return;
+                powerCheckedAt = 0;
+                motionType = -2;
+                motionRetries = 0;
+                handler.removeCallbacks(motionCheck);
+                handler.postDelayed(motionCheck, 3000); // let Android finish connecting first
+            }
+            @Override public void onInputDeviceRemoved(int id) { powerCheckedAt = 0; }
+            @Override public void onInputDeviceChanged(int id) { powerCheckedAt = 0; }
+        }, handler);
+        handler.postDelayed(motionCheck, 3000);
+    }
+
     // ------------------------------------------------------------------ ring key map
 
     RingInput inputFor(int keyCode) {
-        return RingInput.parse(prefs.getString("key_" + keyCode, null), RingInput.defaultFor(keyCode));
+        return RingInput.parse(prefs.getString("key_" + keyCode, null), RingInput.defaultFor(keyCode, ringHasPowerKey()));
     }
 
     void setInput(int keyCode, RingInput input) {
@@ -395,7 +513,11 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
 
     // ------------------------------------------------------------------ ring touch mode
 
-    void setRingMode(int mode) { ringConfig.setMode(mode, ringFilter()); notifyUi(); }
+    void setRingMode(int mode) {
+        ringConfig.setMotionType(motionOff() ? RingConfigurator.MOTION_SILENT : RingConfigurator.MOTION_FIRMWARE);
+        ringConfig.setMode(mode, ringFilter());
+        notifyUi();
+    }
 
     void readRingMode() { ringConfig.readMode(ringFilter()); notifyUi(); }
 
@@ -436,10 +558,32 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     /** Event log shown in the app (newest first), for checking what happens while locked. */
     void log(String message) {
         synchronized (events) {
-            events.addFirst(clock.format(new Date()) + "  " + message);
-            while (events.size() > 40) events.removeLast();
+            String line = clock.format(new Date()) + "  " + message;
+            events.addFirst(line);
+            while (events.size() > KEEP_EVENTS) events.removeLast();
+            eventFile.append(line);
         }
         notifyUi();
+    }
+
+    /** The log survives a restart of the app, and says when the app crashed. */
+    private void keepCrashes() {
+        final Thread.UncaughtExceptionHandler before = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, e) -> {
+            try {
+                StringBuilder where = new StringBuilder();
+                int n = 0;
+                for (StackTraceElement f : e.getStackTrace()) {
+                    if (n++ < 2 || f.getClassName().startsWith("com.r08.")) where.append(" < ").append(f);
+                    if (where.length() > 600) break;
+                }
+                log("CRASH: " + e + where);
+                eventFile.flush();
+            } catch (RuntimeException ignored) {
+            }
+            if (before != null) before.uncaughtException(thread, e);
+        });
+        log("---- app started " + new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()) + " ----");
     }
 
     String eventLog() {

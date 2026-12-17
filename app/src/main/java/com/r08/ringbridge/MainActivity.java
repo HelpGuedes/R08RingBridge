@@ -18,7 +18,6 @@ import android.os.PowerManager;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
-import android.view.InputDevice;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -59,7 +58,8 @@ public class MainActivity extends Activity {
     private static final String[] STATUS_LABELS = {
             "Bluetooth permission", "Paired ring", "Ring service (Accessibility)", "Background service", "Locked-phone mode",
             "Ring touch mode", "Glasses link", "Ready to send", "Last ring key", "Last gesture",
-            "Last gap, tap to slide", "Last gap, slide to tap"
+            "Last gap, tap to slide", "Last gap, slide to tap",
+            "Ring movement", "Ring has a power key"
     };
 
     private static final int[] RING_MODES = {RingConfigurator.MODE_MUSIC, RingConfigurator.MODE_EBOOK};
@@ -116,6 +116,7 @@ public class MainActivity extends Activity {
     private String pairShown = "";
     private Boolean setupWasComplete;
 
+    private TextView motionState;
     private Fold keys;
     private LinearLayout keyList;
     private Button keyAdd;
@@ -183,6 +184,7 @@ public class MainActivity extends Activity {
         buildUseFor();
         if (reader) buildPageTurn();
         buildRingMode();
+        buildMotion();
         if (!reader) buildLocked();
         buildEink();
         pageTitle(GESTURES, "Gestures");
@@ -337,13 +339,9 @@ public class MainActivity extends Activity {
                     "Open Bluetooth settings", v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         } else if (pairedRing == null) {
             word = "NO RING";
-            head("No ring is paired", "Find the ring and pair it with this " + device(),
-                    "Search for the ring", v -> {
-                        showTab(SETUP);
-                        setup.setOpen(true, false);
-                        scrolls[SETUP].scrollTo(0, 0);
-                        searchRing();
-                    });
+            head("No ring is paired", "Pair it in Android's Bluetooth settings. The ring keeps only one pairing, so "
+                            + "remove it from other devices first",
+                    "Open Bluetooth settings", v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)));
         } else if (!core.accessibilityConnected) {
             word = "SETUP";
             head(accessibilityEnabled() ? "The ring service isn't running" : "The ring service is off",
@@ -430,13 +428,7 @@ public class MainActivity extends Activity {
 
     /** True when Android has an input device whose name matches the ring filter (the same test as for its keys). */
     private boolean ringConnected() {
-        String filter = core.ringFilter().trim().toLowerCase(Locale.ROOT);
-        if (filter.isEmpty()) return false;
-        for (int id : InputDevice.getDeviceIds()) {
-            InputDevice d = InputDevice.getDevice(id);
-            if (d != null && d.getName() != null && d.getName().toLowerCase(Locale.ROOT).contains(filter)) return true;
-        }
-        return false;
+        return core.ringConnected();
     }
 
     // ------------------------------------------------------------------ details
@@ -477,7 +469,9 @@ public class MainActivity extends Activity {
                 "-".equals(core.lastKey) ? "None yet" : core.lastKey,
                 lastGestureDetail(),
                 gap(core.lastTapToSlideMs()),
-                gap(core.lastSlideToTapMs())
+                gap(core.lastSlideToTapMs()),
+                core.motionText().isEmpty() ? "Not checked" : core.motionText(),
+                core.ringHasPowerKey() ? "Yes" : "No"
         };
         for (int i = 0; i < v.length; i++) setText(statusValues[i], v[i]);
     }
@@ -694,9 +688,8 @@ public class MainActivity extends Activity {
             refreshKeys();
         }), Ui.share(this, 8));
         keys.body.addView(buttons, Ui.below(this, 12));
-        keys.body.addView(Ui.text(this, "Does moving or tapping the ring turn the screen off? Then this " + device()
-                + " still uses the key list of the ring's old firmware. Forget the ring in Bluetooth settings and pair "
-                + "it again. Android doesn't let apps block the power key.",
+        keys.body.addView(Ui.text(this, "Power is never in this list: Android handles it before any app. If moving the "
+                + "ring turns the screen off, use Silence ring movement on Home.",
                 Ui.SMALL, R.color.text_secondary), Ui.below(this, 16));
         card(GESTURES, keys);
     }
@@ -879,6 +872,12 @@ public class MainActivity extends Activity {
                 core.screenOffMode(), core::setScreenOffMode);
     }
 
+    private void buildMotion() {
+        motionState = switchCard("Silence ring movement", "Some ring firmware sends a key whenever the ring moves, and "
+                + "that key can turn the screen off. This tells the ring not to send it.",
+                core.motionOff(), core::setMotionOff);
+    }
+
     private void buildEink() {
         switchCard("E-ink look", "White page, black lines and no motion.", core.einkLook(), on -> {
             core.setEinkLook(on);
@@ -886,13 +885,17 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void switchCard(String title, String text, boolean checked, Choice c) {
+    /** Returns a line under the text for the current state; hidden while empty. */
+    private TextView switchCard(String title, String text, boolean checked, Choice c) {
         LinearLayout row = Ui.row(this);
         row.setPadding(0, dp(16), 0, dp(16));
         row.setBackgroundResource(R.drawable.row);
         LinearLayout texts = Ui.column(this);
         texts.addView(Ui.heading(this, title));
         texts.addView(Ui.text(this, text, Ui.SMALL, R.color.text_secondary), Ui.below(this, 4));
+        TextView state = Ui.text(this, "", Ui.SMALL, R.color.text_primary);
+        state.setVisibility(View.GONE);
+        texts.addView(state, Ui.below(this, 8));
         row.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         Switch s = new Switch(this);
         s.setContentDescription(title);
@@ -910,6 +913,7 @@ public class MainActivity extends Activity {
         row.addView(s, p);
         row.setOnClickListener(v -> s.toggle());
         card(HOME, row);
+        return state;
     }
 
     // ------------------------------------------------------------------ setup
@@ -917,7 +921,7 @@ public class MainActivity extends Activity {
     private void buildSetup() {
         setup = new Fold(this, "Steps", false);
         step(0, "Bluetooth permission", reader ? "Lets the app find the ring" : "Lets the bridge reach the ring and the glasses", v -> requestBluetooth());
-        step(1, "Ring", "Search for it and pair it with this " + device(), v -> togglePairing());
+        step(1, "Ring", "Pair it with this " + device(), v -> togglePairing());
         buildPairing();
         step(2, "Ring service", "Turn on R08 Ring Bridge in Accessibility", v -> openAccessibility());
         if (reader) {
@@ -970,9 +974,9 @@ public class MainActivity extends Activity {
             if (core.pairing.isSearching()) core.pairing.stopSearch();
             else searchRing();
         });
-        pairBox.addView(pairSearch, Ui.below(this, 8));
-        pairBox.addView(Ui.button(this, "Bluetooth settings", false,
+        pairBox.addView(Ui.button(this, "Bluetooth settings", true,
                 v -> startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS))), Ui.below(this, 8));
+        pairBox.addView(pairSearch, Ui.below(this, 8));
         pairBox.setVisibility(View.GONE);
         setup.body.addView(pairBox);
     }
@@ -981,10 +985,8 @@ public class MainActivity extends Activity {
         if (pairBox.getVisibility() == View.VISIBLE) {
             core.pairing.stopSearch();
             pairBox.setVisibility(View.GONE);
-        } else if (pairedRing == null) {
-            searchRing();
         } else {
-            pairBox.setVisibility(View.VISIBLE); // already paired: offer the buttons, don't search unasked
+            pairBox.setVisibility(View.VISIBLE);
         }
     }
 
@@ -1000,12 +1002,13 @@ public class MainActivity extends Activity {
 
     private void refreshPairing() {
         boolean searching = core.pairing.isSearching();
-        setText(pairSearch, searching ? "Stop" : "Search");
+        setText(pairSearch, searching ? "Stop" : "Search here instead");
         List<RingPairing.Found> found = core.pairing.found();
         setText(pairText, searching ? (found.isEmpty() ? "Searching. Tap the ring to wake it" : "Pick the ring below")
                 : !core.pairing.message().isEmpty() ? core.pairing.message()
                 : pairedRing != null ? pairedRing + " is paired" + (ringConnected() ? " and connected" : ", not connected")
-                : "No ring is paired");
+                : "Pair it in Bluetooth settings: that also connects it. The ring keeps only one pairing, so remove it "
+                + "from other devices first.");
         StringBuilder key = new StringBuilder();
         for (RingPairing.Found f : found) key.append(f.device.getAddress()).append('|');
         if (key.toString().equals(pairShown)) return; // rebuild only when the list changed
@@ -1187,6 +1190,8 @@ public class MainActivity extends Activity {
         refreshSetup();
         refreshPairing();
         refreshKeys();
+        setText(motionState, core.motionText());
+        motionState.setVisibility(core.motionText().isEmpty() ? View.GONE : View.VISIBLE);
         refreshTiming();
         // Leave the log alone while text in it is selected, or the selection would be lost.
         if (!eventLog.hasSelection()) setText(eventLog, core.eventLog());

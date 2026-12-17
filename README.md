@@ -134,9 +134,9 @@ was added were signed with a random key: uninstall those once.)
 2. **Force-stop QRing** afterwards (or unbind the ring in QRing). Otherwise QRing reconnects to the
    ring and can change its mode. Turn off Bluetooth on other devices that use the ring (e.g. an
    e-reader).
-3. In the bridge app, **Setup → Steps → Ring** searches for the ring: tap the ring to wake it, then pick
-   `R08_xxxx`. Pairing it in Android's **Settings → Bluetooth** works too. If it is paired but stays
-   disconnected, tap its name in Android's Bluetooth settings.
+3. Pair `R08_xxxx` in Android's **Settings → Bluetooth** (**Setup → Steps → Ring** opens it). The ring keeps
+   only one pairing, so remove it from other devices first. The app can also search for the ring itself, but
+   only Android's settings can connect it after pairing.
 
 ### 3. Set up the bridge app
 
@@ -214,11 +214,17 @@ arrived last.
 | Play/pause | 1 tap (the app counts quick taps up to 4) | all firmware |
 | Previous / Next track | Slide up / Slide down | all firmware |
 | Left / Right | 2 taps / 3 taps | custom firmware that counts taps itself |
-| Stop | Ignore | the same custom firmware, whenever the ring moves |
+| Mute | 3 taps | the same firmware with its other key list |
+| Stop | Ignore; 2 taps if the ring also has a power key | the same firmware: "moved" in one key list, 2 taps in the other |
 
-**The screen turns off when the ring moves, or 2 taps arrive as Stop:** Android keeps the ring's key list from
-when it was paired. After new ring firmware it reads the new keys with the old list, where "moved" is the power
-key. Forget the ring in Android's Bluetooth settings and pair it again. Apps can't block the power key.
+### The screen turns off when the ring moves
+
+That firmware can send the **power key** whenever the ring moves. Android handles the power key before any app
+sees it, so no app can block it. Instead, **Silence ring movement** on Home (on by default) tells the ring not to
+send it: the app sets the ring's movement type to 9, which does nothing (`3B 02 01 09`, read back with `3B 01 01`).
+Type 0 would not last: the firmware turns it back to 1 each time its touch area wakes. The ring forgets the setting
+when it restarts, so the app checks it each time the ring connects. **Setup → Status** shows whether the ring
+has a power key and what the ring answered.
 
 While the phone is locked only media keys reach the app, so Left and Right (2 and 3 taps on that firmware) work
 only with the screen on.

@@ -21,12 +21,21 @@ import java.util.UUID;
  * Sets or reads the R08's touch mode over its QRing UART service (the same 0x3B commands QRing uses):
  *   set:  3B 02 00 <appType> <sleepMin>,  gesture off 3B 02 01 00 00,  wake 3B 02 02 <appType> 01
  *   read: 3B 01 00  -> reply 3B 01 00 <appType> <sleepMin> ...
+ *   what moving the ring does: set 3B 02 01 <type>, read 3B 01 01 -> reply 3B 01 01 <type> <strength>
  * The ring drops the BLE link right after a mode change, so the sequence reconnects and continues,
  * and only reports success when the read-back shows the requested mode.
  */
 final class RingConfigurator {
     static final int MODE_MUSIC = 1;
     static final int MODE_EBOOK = 4;
+    /**
+     * Movement type that does nothing. Not 0: the custom firmware that counts taps turns 0 into 1 ("send a
+     * key") each time the touch area wakes, but leaves every other type alone. Lost when the ring restarts.
+     */
+    static final int MOTION_SILENT = 9;
+    static final int MOTION_FIRMWARE = 0; // whatever the firmware does by itself
+    private static final int MODE = 0;
+    private static final int MOTION = 1;
     private static final int SLEEP_MINUTES = 5;
     private static final int MAX_ATTEMPTS = 4;
     /** How often a mode is sent again when the ring answers but reports another mode. */
@@ -46,6 +55,9 @@ final class RingConfigurator {
 
         /** The ring answered every time but stayed in another mode. */
         void onRingModeRefused(int appType);
+
+        /** The movement type read from the ring, or -1 when it couldn't be set. */
+        void onRingMotion(int type);
     }
 
     private final Context context;
@@ -57,6 +69,8 @@ final class RingConfigurator {
     private final List<byte[]> queue = new ArrayList<>();
     private int next;            // index of the next packet to send
     private int targetMode = -1; // -1 = read only
+    private int what = MODE;     // which of the two settings is being read back
+    private int motionType = MOTION_FIRMWARE; // sent along with every mode change
     private int attempts;
     private int resends;
     private boolean busy;
@@ -99,9 +113,10 @@ final class RingConfigurator {
     /** Switch the ring to the given touch mode (1 = Music, 4 = E-book) and verify it. */
     void setMode(int appType, String ringNameFilter) {
         if (busy) return;
+        what = MODE;
         queue.clear();
         queue.add(packet(0x3B, 0x02, 0x00, appType, SLEEP_MINUTES));
-        queue.add(packet(0x3B, 0x02, 0x01, 0x00, 0x00));
+        queue.add(packet(0x3B, 0x02, 0x01, motionType, 0x00));
         queue.add(packet(0x3B, 0x02, 0x02, appType, 0x01));
         queue.add(packet(0x3B, 0x01, 0x00));
         targetMode = appType;
@@ -111,25 +126,44 @@ final class RingConfigurator {
     /** Read the ring's current touch mode. */
     void readMode(String ringNameFilter) {
         if (busy) return;
+        what = MODE;
         queue.clear();
         queue.add(packet(0x3B, 0x01, 0x00));
         targetMode = -1;
         start(ringNameFilter, "reading ring mode");
     }
 
+    void setMotionType(int type) {
+        motionType = type;
+    }
+
+    /** Checks what moving the ring does and changes it to the wanted type if needed. */
+    void applyMotion(String ringNameFilter) {
+        if (busy) return;
+        what = MOTION;
+        queue.clear();
+        queue.add(packet(0x3B, 0x02, 0x01, motionType, 0x00));
+        queue.add(packet(0x3B, 0x01, 0x01));
+        targetMode = motionType;
+        resends = -1; // the first answer only tells whether there is anything to do
+        start(ringNameFilter, null);
+        if (busy) next = 1; // read first
+    }
+
     // ------------------------------------------------------------------ sequence
 
-    private void start(String filter, String what) {
+    private void start(String filter, String message) {
         BluetoothDevice ring = findRing(filter);
         if (ring == null) {
             log("ring not found among this phone's paired devices (name containing \"" + filter + "\")");
+            if (what == MOTION) listener.onRingMotion(-1);
             return;
         }
         busy = true;
         next = 0;
         attempts = 0;
-        resends = 0;
-        log(what);
+        if (what == MODE) resends = 0;
+        if (message != null) log(message);
         handler.postDelayed(timeout, OVERALL_TIMEOUT_MS);
         connect(ring);
     }
@@ -206,7 +240,11 @@ final class RingConfigurator {
     }
 
     private void onReply(byte[] v) {
-        if (v == null || v.length < 5 || (v[0] & 0xFF) != 0x3B || v[1] != 0x01 || v[2] != 0x00) return;
+        if (v == null || v.length < 5 || (v[0] & 0xFF) != 0x3B || v[1] != 0x01 || v[2] != what) return;
+        if (what == MOTION) {
+            onMotionReply(v[3] & 0xFF);
+            return;
+        }
         int mode = v[3] & 0xFF;
         listener.onRingMode(mode);
         if (targetMode < 0) {
@@ -234,12 +272,32 @@ final class RingConfigurator {
         }
     }
 
+    private void onMotionReply(int type) {
+        if (type == motionType) {
+            finish(null);
+            log(type == MOTION_SILENT ? "movement is off: the ring sends nothing when it moves"
+                    : "movement is left to the ring's firmware");
+            listener.onRingMotion(type);
+        } else if (resends < MAX_RESENDS) {
+            resends++;
+            if (resends > 0) log("movement type is still " + type + ", sending " + motionType + " again");
+            next = queue.size();
+            handler.removeCallbacks(resend);
+            handler.postDelayed(resend, resends == 0 ? 200 : RESEND_DELAY_MS);
+        } else {
+            finish(null);
+            log("movement: the ring kept type " + type);
+            listener.onRingMotion(-1);
+        }
+    }
+
     private void finish(String error) {
         handler.removeCallbacks(timeout);
         handler.removeCallbacks(resend);
-        if (error != null) log("ring mode: " + error);
+        if (error != null) log((what == MOTION ? "movement: " : "ring mode: ") + error);
         busy = false;
         closeGatt();
+        if (error != null && what == MOTION) listener.onRingMotion(-1);
     }
 
     private void closeGatt() {

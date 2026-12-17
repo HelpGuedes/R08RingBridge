@@ -9,6 +9,38 @@ the fixed signing key was added).
 
 ---
 
+## Release 20: No more screen off when the ring moves
+
+```
+Stop the ring from turning the screen off when it moves
+
+Custom ring firmware that counts taps can send the power key whenever
+the ring moves. Android acts on that key before any app sees it, so the
+app now tells the ring not to send it.
+
+- "Silence ring movement" on Home, on by default: sets the ring's
+  movement type to 9 (does nothing) over its command channel and reads
+  it back. Type 0 would come back by itself with this firmware
+- Checked each time the ring connects, because the ring forgets it when
+  it restarts; tried again by itself when the ring doesn't answer. A
+  change of touch mode keeps it too
+- Ring keys: Mute counts as 3 taps, and Stop as 2 taps when the ring has
+  a power key. Your own choices under Ring keys stay
+- The event log is kept when the app restarts, holds 150 lines and
+  records crashes; failed pairings show Android's reason
+- Pairing the ring now points to Android's Bluetooth settings first:
+  only those can connect it after pairing
+- Status shows whether the ring has a power key
+
+No change to gesture timing or the HID layout: installs as an update,
+no re-pairing with the glasses needed.
+```
+
+**Result:** not tested yet on the ring. Worked out from the firmware image and tested on the PC against a simulated ring
+that behaves like it (automatic reset of type 0, ring restart, no answer).
+
+---
+
 ## Release 19: Editable ring keys
 
 ```
@@ -33,7 +65,8 @@ Timing, gesture mapping and the HID layout are unchanged: installs as
 an update, no re-pairing with the glasses needed.
 ```
 
-**Result:** not tested yet on the phone. Tested on the PC with simulated keys from both firmware versions.
+**Result:** keys arrive. After pairing the ring again three times it still sends the old key list (2 taps = Stop, 3 taps =
+Mute), and moving the ring still turns the screen off (addressed in release 20).
 
 ---
 
