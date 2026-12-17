@@ -9,6 +9,34 @@ the fixed signing key was added).
 
 ---
 
+## Release 19: Editable ring keys
+
+```
+Editable ring keys: choose what each key from the ring counts as
+
+Which key a gesture sends depends on the ring's firmware, but the app
+had a fixed list. Newer custom firmware counts 2 and 3 taps itself
+(sent as Left and Right) and sends Stop whenever the ring moves.
+
+- Gestures > Ring keys lists every key the ring has sent and what it
+  counts as: 1-4 taps, slide up, slide down or Ignore
+- "Add a key" records the next key from the ring and asks what it
+  should count as; "Defaults" goes back
+- New defaults: Left = 2 taps, Right = 3 taps, Stop = Ignore. All other
+  keys count as before
+- An ignored key that repeats is logged at most every 10 seconds, and
+  no longer redraws the display
+- Explains the fix when moving the ring turns the screen off: Android
+  still uses the old firmware's key list until the ring is paired again
+
+Timing, gesture mapping and the HID layout are unchanged: installs as
+an update, no re-pairing with the glasses needed.
+```
+
+**Result:** not tested yet on the phone. Tested on the PC with simulated keys from both firmware versions.
+
+---
+
 ## Release 18: Page turning for e-readers, E-ink look, 3D glasses
 
 ```

@@ -75,13 +75,14 @@ final class DotDisplay extends View {
 
     /** word: up to 9 capital letters. The texts are for screen readers. */
     void set(int ringLink, String ringText, String phoneText, int glassesLink, String glassesText, String word) {
+        boolean same = ringLink == this.ringLink && glassesLink == this.glassesLink && word.equals(this.word);
         this.ringLink = ringLink;
         this.glassesLink = glassesLink;
         this.word = word;
         String d = "Ring: " + ringText + (reader ? "" : ". Phone: " + phoneText + ". Glasses: " + glassesText);
         CharSequence old = getContentDescription();
         if (old == null || !d.contentEquals(old)) setContentDescription(d);
-        invalidate();
+        if (!same) invalidate();
     }
 
     /** Shows a gesture; sent = it also went to the glasses, so the signal runs along the links. */

@@ -202,6 +202,27 @@ If the ring answers but keeps reporting another mode, the app tries twice more a
 ring's firmware doesn't accept the mode. That is the case with custom firmware that is fixed to Music:
 such a ring can't be switched to E-book by any app, QRing included.
 
+## Ring keys: when the ring's firmware sends other keys
+
+Which key the ring sends for a gesture depends on its firmware. **Gestures → Ring keys** lists every key this
+ring has sent and what it counts as (1-4 taps, slide up, slide down, or Ignore). Tap a row to change it. **Add a
+key** waits for the next key from the ring and asks what it should count as. The red mark shows the key that
+arrived last.
+
+| Key | Counts as (default) | Sent by |
+|---|---|---|
+| Play/pause | 1 tap (the app counts quick taps up to 4) | all firmware |
+| Previous / Next track | Slide up / Slide down | all firmware |
+| Left / Right | 2 taps / 3 taps | custom firmware that counts taps itself |
+| Stop | Ignore | the same custom firmware, whenever the ring moves |
+
+**The screen turns off when the ring moves, or 2 taps arrive as Stop:** Android keeps the ring's key list from
+when it was paired. After new ring firmware it reads the new keys with the old list, where "moved" is the power
+key. Forget the ring in Android's Bluetooth settings and pair it again. Apps can't block the power key.
+
+While the phone is locked only media keys reach the app, so Left and Right (2 and 3 taps on that firmware) work
+only with the screen on.
+
 ## Turning pages on an e-reader
 
 The app can also run on an Android e-reader (made for Boox, Android 10 or newer) and turn pages with the

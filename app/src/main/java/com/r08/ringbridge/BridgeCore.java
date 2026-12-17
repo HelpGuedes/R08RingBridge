@@ -13,8 +13,14 @@ import android.view.KeyEvent;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 
 /** App-wide singleton: ring events -> gestures -> actions -> HID keyboard reports to the glasses. */
 final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink, GestureRecognizer.Config,
@@ -51,6 +57,11 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     volatile String lastKey = "-";
+    volatile int lastKeyCode;
+    volatile boolean learning;
+    volatile int learnedKey; // set once a key was learned, until the UI has asked what it counts as
+    private int ignoredKey;
+    private long ignoredAt;
     volatile String lastGesture = "-";
     private volatile int gesturesAtModeRead;
     volatile int gestureCount; // lets the UI notice the same gesture twice in a row
@@ -238,44 +249,101 @@ final class BridgeCore implements HidPeripheral.Listener, GestureRecognizer.Sink
         if (filter.isEmpty() || name == null || !name.toLowerCase().contains(filter.toLowerCase())) {
             return false; // not the ring: leave it alone
         }
-        int kind = classify(event.getKeyCode());
         if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
-            // keep the CPU awake long enough for the tap window and any held key to finish
-            wakeLock.acquire(Math.max(windowMs(), comboMs()) + holdMs() + 1500);
-            lastKey = KeyEvent.keyCodeToString(event.getKeyCode()) + " from " + name + " (" + path + ")";
-            log("key " + KeyEvent.keyCodeToString(event.getKeyCode()).replace("KEYCODE_", "") + " (" + path + ")");
-            if (kind == 1) recognizer.onTap();
-            else if (kind == 2) recognizer.onSlide(true);
-            else if (kind == 3) recognizer.onSlide(false);
-            notifyUi();
+            onRingKey(event.getKeyCode(), name, path);
         }
         return true; // swallow all ring keys so they do not also control the phone's media
     }
 
-    /** 1 = tap, 2 = slide up, 3 = slide down, 0 = other. Same groups as R08 Access Bridge. */
-    static int classify(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:
-            case KeyEvent.KEYCODE_MEDIA_PLAY:
-            case KeyEvent.KEYCODE_MEDIA_PAUSE:
-            case KeyEvent.KEYCODE_HEADSETHOOK:
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_DPAD_CENTER:
-            case KeyEvent.KEYCODE_SPACE:
-                return 1;
-            case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
-            case KeyEvent.KEYCODE_VOLUME_UP:
-            case KeyEvent.KEYCODE_DPAD_UP:
-            case KeyEvent.KEYCODE_PAGE_UP:
-                return 2;
-            case KeyEvent.KEYCODE_MEDIA_NEXT:
-            case KeyEvent.KEYCODE_VOLUME_DOWN:
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-            case KeyEvent.KEYCODE_PAGE_DOWN:
-                return 3;
-            default:
-                return 0;
+    private void onRingKey(int keyCode, String device, String path) {
+        String key = KeyEvent.keyCodeToString(keyCode);
+        String shortKey = key.replace("KEYCODE_", "");
+        lastKeyCode = keyCode;
+        lastKey = key + " from " + device + " (" + path + ")";
+        boolean isNew = rememberKey(keyCode);
+        RingInput input = inputFor(keyCode);
+        // The user is adding this key to the list: don't act on it. A known key that is ignored doesn't
+        // count, or a ring that sends one whenever it moves would get in first.
+        if (learning && (isNew || input != RingInput.IGNORE)) {
+            learning = false;
+            learnedKey = keyCode;
+            log("key " + shortKey + " (" + path + "): added to the ring keys");
+            return;
         }
+        if (input == RingInput.IGNORE) {
+            // Some firmware sends a key whenever the ring moves: don't let that push everything else out of the log.
+            long now = android.os.SystemClock.uptimeMillis();
+            if (keyCode != ignoredKey || now - ignoredAt > 10000) {
+                ignoredAt = now;
+                log("key " + shortKey + " (" + path + "): ignored");
+            } else {
+                notifyUi();
+            }
+            ignoredKey = keyCode;
+            return;
+        }
+        // keep the CPU awake long enough for the tap window and any held key to finish
+        wakeLock.acquire(Math.max(windowMs(), comboMs()) + holdMs() + 1500);
+        log("key " + shortKey + " (" + path + ")");
+        if (input.gesture != null) onGesture(input.gesture); // counted by the ring
+        else if (input == RingInput.TAP) recognizer.onTap();
+        else recognizer.onSlide(input == RingInput.SLIDE_UP);
+        notifyUi();
+    }
+
+    // ------------------------------------------------------------------ ring key map
+
+    RingInput inputFor(int keyCode) {
+        return RingInput.parse(prefs.getString("key_" + keyCode, null), RingInput.defaultFor(keyCode));
+    }
+
+    void setInput(int keyCode, RingInput input) {
+        prefs.edit().putString("key_" + keyCode, input.name()).apply();
+        log("ring key " + RingInput.keyName(keyCode) + " counts as: " + input.label);
+    }
+
+    /** Keys to show: the three every firmware sends, and every other key this ring has sent. */
+    List<Integer> ringKeys() {
+        TreeSet<Integer> keys = new TreeSet<>();
+        for (String k : prefs.getStringSet("ring_keys", Collections.<String>emptySet())) {
+            try {
+                keys.add(Integer.parseInt(k));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        List<Integer> list = new ArrayList<>();
+        for (int k : new int[]{KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+                KeyEvent.KEYCODE_MEDIA_NEXT}) {
+            list.add(k);
+            keys.remove(k);
+        }
+        list.addAll(keys);
+        return list;
+    }
+
+    private boolean rememberKey(int keyCode) {
+        Set<String> known = prefs.getStringSet("ring_keys", Collections.<String>emptySet());
+        String k = String.valueOf(keyCode);
+        if (known.contains(k)) return false;
+        Set<String> more = new HashSet<>(known); // the stored set must not be changed
+        more.add(k);
+        prefs.edit().putStringSet("ring_keys", more).apply();
+        return true;
+    }
+
+    /** Back to the defaults, and forget the keys seen so far. */
+    void resetRingKeys() {
+        SharedPreferences.Editor e = prefs.edit().remove("ring_keys");
+        for (int k : ringKeys()) e.remove("key_" + k);
+        e.apply();
+        log("ring keys: back to the defaults");
+    }
+
+    /** The next key from the ring is added to the list instead of being used. */
+    void learnKey(boolean on) {
+        learning = on;
+        learnedKey = 0;
+        notifyUi();
     }
 
     // ------------------------------------------------------------------ output

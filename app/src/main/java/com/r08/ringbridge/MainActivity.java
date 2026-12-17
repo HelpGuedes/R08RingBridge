@@ -44,7 +44,7 @@ import java.util.Locale;
 /**
  * The whole app screen: a view over BridgeCore and HidPeripheral, in three tabs.
  * Home: the dot display, the one thing to fix, glasses or e-reader, ring touch mode, locked phone, E-ink.
- * Gestures: what each gesture sends, and timing.
+ * Gestures: what each gesture sends, which ring key counts as which gesture, and timing.
  * Setup: the setup steps, test keys, ring name, status details, event log.
  * On an e-reader the parts that belong to the bridge and the glasses are left out.
  */
@@ -116,6 +116,14 @@ public class MainActivity extends Activity {
     private String pairShown = "";
     private Boolean setupWasComplete;
 
+    private Fold keys;
+    private LinearLayout keyList;
+    private Button keyAdd;
+    private TextView keyHint;
+    private String keysShown = "";
+    private boolean keyMenuOpen; // don't rebuild the rows under an open menu
+    private final Runnable stopLearning = () -> core.learnKey(false);
+
     private Fold timing;
     private Fold ringName;
     private final List<Runnable> saveFields = new ArrayList<>();
@@ -179,6 +187,7 @@ public class MainActivity extends Activity {
         buildEink();
         pageTitle(GESTURES, "Gestures");
         buildGestures();
+        buildKeys();
         buildTiming();
         pageTitle(SETUP, "Setup");
         buildSetup();
@@ -193,6 +202,7 @@ public class MainActivity extends Activity {
             ringFold.setOpen(state.getBoolean("ring"), false);
             if (mediaFold != null) mediaFold.setOpen(state.getBoolean("media"), false);
             timing.setOpen(state.getBoolean("timing"), false);
+            keys.setOpen(state.getBoolean("keys"), false);
             ringName.setOpen(state.getBoolean("name"), false);
             tab = state.getInt("tab", HOME);
         }
@@ -210,6 +220,7 @@ public class MainActivity extends Activity {
         out.putBoolean("ring", ringFold.isOpen());
         if (mediaFold != null) out.putBoolean("media", mediaFold.isOpen());
         out.putBoolean("timing", timing.isOpen());
+        out.putBoolean("keys", keys.isOpen());
         out.putBoolean("name", ringName.isOpen());
         out.putInt("tab", tab);
     }
@@ -227,6 +238,8 @@ public class MainActivity extends Activity {
     protected void onPause() {
         for (Runnable save : saveFields) save.run();
         if (!isChangingConfigurations()) core.pairing.stopSearch();
+        keyAdd.removeCallbacks(stopLearning);
+        if (core.learning) core.learnKey(false);
         getSystemService(InputManager.class).unregisterInputDeviceListener(inputDevices);
         super.onPause();
     }
@@ -656,6 +669,103 @@ public class MainActivity extends Activity {
         return a.name().startsWith("MEDIA_");
     }
 
+    // ------------------------------------------------------------------ ring keys
+
+    private void buildKeys() {
+        keys = new Fold(this, "Ring keys", false);
+        keys.body.addView(Ui.text(this, "Which key the ring sends for a gesture depends on its firmware. Choose what "
+                + "each one counts as. \"1 tap\" is counted by the app, so quick taps still become 2, 3 or 4.",
+                Ui.SMALL, R.color.text_secondary));
+        keyList = Ui.column(this);
+        keys.body.addView(keyList, Ui.below(this, 8));
+        keyHint = Ui.text(this, "", Ui.SMALL, R.color.text_primary);
+        keyHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        keys.body.addView(keyHint, Ui.below(this, 8));
+        LinearLayout buttons = Ui.row(this);
+        keyAdd = Ui.button(this, "Add a key", false, v -> {
+            keyAdd.removeCallbacks(stopLearning);
+            core.learnKey(!core.learning);
+            if (core.learning) keyAdd.postDelayed(stopLearning, 20000);
+        });
+        buttons.addView(keyAdd, Ui.share(this, 0));
+        buttons.addView(Ui.button(this, "Defaults", false, v -> {
+            core.resetRingKeys();
+            keysShown = "";
+            refreshKeys();
+        }), Ui.share(this, 8));
+        keys.body.addView(buttons, Ui.below(this, 12));
+        keys.body.addView(Ui.text(this, "Does moving or tapping the ring turn the screen off? Then this " + device()
+                + " still uses the key list of the ring's old firmware. Forget the ring in Bluetooth settings and pair "
+                + "it again. Android doesn't let apps block the power key.",
+                Ui.SMALL, R.color.text_secondary), Ui.below(this, 16));
+        card(GESTURES, keys);
+    }
+
+    private void refreshKeys() {
+        List<Integer> list = core.ringKeys();
+        StringBuilder key = new StringBuilder().append(core.lastKeyCode);
+        for (int k : list) key.append('|').append(k).append(core.inputFor(k).name());
+        if (!keyMenuOpen && !key.toString().equals(keysShown)) {
+            keysShown = key.toString();
+            keyList.removeAllViews();
+            for (int k : list) keyList.addView(keyRow(k));
+        }
+        keys.setSummary(list.size() + " keys", R.color.text_secondary);
+        setText(keyAdd, core.learning ? "Cancel" : "Add a key");
+        setText(keyHint, core.learning ? "Make the gesture on the ring now"
+                : !core.accessibilityConnected ? "The ring service is off, so only media keys arrive here" : "");
+        keyHint.setVisibility(keyHint.getText().length() == 0 ? View.GONE : View.VISIBLE);
+        if (core.learnedKey != 0) {
+            int learned = core.learnedKey;
+            core.learnedKey = 0;
+            keyAdd.removeCallbacks(stopLearning);
+            View row = keyList.getChildAt(list.indexOf(learned));
+            if (row != null) row.post(() -> { if (!isFinishing()) pickInput(row, learned); });
+        }
+    }
+
+    private View keyRow(int keyCode) {
+        LinearLayout row = Ui.row(this);
+        row.setMinimumHeight(dp(48));
+        row.setPadding(0, dp(8), 0, dp(8));
+        row.setBackgroundResource(R.drawable.row);
+        boolean last = keyCode == core.lastKeyCode;
+        DotIcon mark = new DotIcon(this, Dots.TAP, 3, R.color.signal); // the key that arrived last
+        mark.setVisibility(last ? View.VISIBLE : View.INVISIBLE);
+        row.addView(mark);
+        TextView name = Ui.mono(this, RingInput.keyName(keyCode), Ui.BODY, R.color.text_primary);
+        row.addView(name, Ui.share(this, 12));
+        RingInput input = core.inputFor(keyCode);
+        TextView value = Ui.mono(this, input.label, Ui.SMALL,
+                input == RingInput.IGNORE ? R.color.text_muted : R.color.text_primary);
+        value.setGravity(Gravity.END);
+        row.addView(value, Ui.share(this, 12));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        cp.setMarginStart(dp(8));
+        row.addView(Ui.icon(this, R.drawable.ic_chevron_down, R.color.text_muted), cp);
+        row.setContentDescription(RingInput.keyName(keyCode) + " counts as " + input.label
+                + (last ? ", last key received" : ""));
+        row.setOnClickListener(v -> pickInput(row, keyCode));
+        return row;
+    }
+
+    private void pickInput(View anchor, int keyCode) {
+        PopupMenu popup = new PopupMenu(this, anchor, Gravity.END);
+        for (RingInput i : RingInput.values()) popup.getMenu().add(1, i.ordinal(), Menu.NONE, i.label);
+        popup.getMenu().setGroupCheckable(1, true, true);
+        popup.getMenu().findItem(core.inputFor(keyCode).ordinal()).setChecked(true);
+        popup.setOnMenuItemClickListener(item -> {
+            core.setInput(keyCode, RingInput.values()[item.getItemId()]);
+            return true;
+        });
+        popup.setOnDismissListener(m -> {
+            keyMenuOpen = false;
+            refreshKeys();
+        });
+        keyMenuOpen = true;
+        popup.show();
+    }
+
     // ------------------------------------------------------------------ test keys
 
     private void buildTest() {
@@ -1076,6 +1186,7 @@ public class MainActivity extends Activity {
         refreshRingMode();
         refreshSetup();
         refreshPairing();
+        refreshKeys();
         refreshTiming();
         // Leave the log alone while text in it is selected, or the selection would be lost.
         if (!eventLog.hasSelection()) setText(eventLog, core.eventLog());
